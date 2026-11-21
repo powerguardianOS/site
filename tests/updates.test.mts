@@ -71,6 +71,19 @@ if (fixture) {
   }
   if (f && body.controller) check('…controller versions kept', f.controller.version === body.controller.version && f.controller.latest === (body.controller.latest ?? ''));
   if (f && body.job) check('…job kept', f.job?.id === String(body.job.id).toLowerCase() && f.job.state === body.job.state && f.job.component === body.job.component);
+  if (fixture.command) {
+    const fc = fixture.command;
+    check('the fixture\'s signed command verifies here the way the controller checks it', JSON.stringify(await verifyCmd(fc.token, fc.test_public_key_b64)) === JSON.stringify(fc.payload));
+    // Ed25519 is deterministic: with the fixture's test key, the site signs exactly the fixture's bytes
+    const saved = process.env.LEASE_PRIVATE_KEY;
+    process.env.LEASE_PRIVATE_KEY = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(fc.test_key_seed_hex, 'hex')]).toString('base64');
+    const { signCommand, buildCommand } = await import('../app/lib/updates.ts');
+    const mine = await signCommand(fc.payload);
+    const built = buildCommand({ seq: fc.payload.seq, desired: fc.payload.desired, request: { ...fc.payload.request, by: 'x', at: 1 }, until: Date.now() + 1000 }, fc.payload.controller_id, fc.payload.site_id, fc.now);
+    process.env.LEASE_PRIVATE_KEY = saved;
+    check('the site signs the fixture payload to the identical token (prefix, JSON, signature)', mine === fc.token, String(mine).slice(0, 60));
+    check('buildCommand makes the same JSON (key order, exp = iat + 600 there; ours uses 300)', JSON.stringify({ ...built, exp: fc.payload.exp }) === fc.payload_json);
+  }
 } else {
   console.log('\n(no controller fixture yet: tests/fixtures/cloudupd_contract.json — the contract example above stands in)');
 }
