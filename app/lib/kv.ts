@@ -160,6 +160,26 @@ export async function kvDel(key: string): Promise<void> {
   if (b !== 'd1') await wkvDel(key);
 }
 
+// Takes a key once: true for exactly one caller, which also removes it (a one-time grant such as a passed step-up).
+// D1 (d1, dual): one conditional DELETE decides (atomic); dual removes the KV copy too. KV alone has no atomic delete:
+// each taker writes its own claim next to the key and reads it back, and only the claim that stayed may take it. That
+// closes the window for parallel requests at one edge location (KV is read-your-writes there); it is not a lock.
+export async function kvTake(key: string): Promise<boolean> {
+  const b = kvBackend();
+  if (b !== 'kv') {
+    const res = await d1Query(`DELETE FROM kv WHERE key = ?1 AND ${LIVE}`, [key, String(nowS())]);
+    const took = (res.meta?.changes ?? 0) > 0;
+    if (b === 'dual') await wkvDel(key);
+    return took;
+  }
+  if ((await wkvGet(key)) === null) return false;
+  const me = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+  await wkvPut(`take:${key}`, me, 60);
+  if ((await wkvGet(`take:${key}`)) !== me || (await wkvGet(key)) === null) return false;
+  await wkvDel(key);
+  return true;
+}
+
 // Key names with this prefix, sorted (as KV lists them), at most `limit` (one page, as the callers have always used).
 export async function kvList(prefix: string, limit = 1000): Promise<string[]> {
   const b = kvBackend();

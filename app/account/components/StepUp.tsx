@@ -9,11 +9,11 @@ import { cancelled, passkeySupported, postJson, confirmWithPasskey } from '@/app
 export type Need = { need: 'email'; to: string } | { need: 'second'; passkey: boolean; totp: boolean };
 
 // initial: what POST step-up {action:'start'} already answered (CLOUD-UPD tries a passkey first): no second start, no second mail.
-export default function StepUp({ what, onDone, onCancel, initial }: { what: string; onDone: () => void; onCancel: () => void; initial?: Need }) {
+export default function StepUp({ what, onDone, onCancel, initial, initialError }: { what: string; onDone: () => void; onCancel: () => void; initial?: Need; initialError?: string }) {
   const [need, setNeed] = useState<Need | null>(initial ?? null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError ?? '');
 
   useEffect(() => {
     if (initial) return;

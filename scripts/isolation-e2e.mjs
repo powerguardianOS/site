@@ -612,12 +612,12 @@ try {
     await sitePost('/api/account/step-up', { action: 'verify', code: totp(totpKeys['mallory@mallory.test']) }, { cookie: mallory });
     for (const id of [L.acer, L.hp, L.beurs]) {
       const ins = await sitePost('/api/account/updates/install', { items: [{ site_id: id, component: 'controller' }] }, { cookie: mallory });
-      ok('mallory starts an update on another tenant\'s site → 404, nothing asked', ins.status === 404 && !dev.kv.get('updcmd:' + id), JSON.stringify(ins));
+      ok('mallory starts an update on another tenant\'s site → 404, nothing asked', ins.status === 404 && !dev.kv.get('updreq:' + id), JSON.stringify(ins));
       const st = await sitePost('/api/account/updates/settings', { site_id: id, channel: 'stable' }, { cookie: mallory });
-      ok('mallory changes its channel → 404, nothing asked', st.status === 404 && !dev.kv.get('updcmd:' + id), JSON.stringify(st));
+      ok('mallory changes its channel → 404, nothing asked', st.status === 404 && !dev.kv.get('upddes:' + id), JSON.stringify(st));
     }
     const mixed = await sitePost('/api/account/updates/install', { items: [{ site_id: L.mal, component: 'controller' }, { site_id: L.acer, component: 'controller' }] }, { cookie: mallory });
-    ok('her own site + acme\'s in one Update all → 404 for all of it', mixed.status === 404 && !dev.kv.get('updcmd:' + L.mal), JSON.stringify(mixed));
+    ok('her own site + acme\'s in one Update all → 404 for all of it', mixed.status === 404 && !dev.kv.get('updreq:' + L.mal), JSON.stringify(mixed));
     const cross = await fetch(SITE + '/api/account/updates/install', { method: 'POST', headers: { cookie: acme, 'content-type': 'application/json', origin: 'https://evil.example' }, body: JSON.stringify({ items: [{ site_id: L.acer, component: 'controller' }] }) });
     ok('acme\'s own cookie from another origin → 403', cross.status === 403, String(cross.status));
     const noUp = await sitePost('/api/account/updates/install', { items: [{ site_id: L.acer, component: 'controller' }] }, { cookie: acme });

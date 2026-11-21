@@ -2,14 +2,14 @@ export const runtime = 'edge';
 
 // CLOUD-UPD V1: start updates from PG Cloud — one site, or a whole "Update all". JSON + same origin + signed in
 // (ownerGuard), then siteAccess for EVERY site in the list (a stranger's anywhere → 404, a viewer's → 403, nothing
-// started), then a passed step-up, used up by this call: one confirmation covers the whole list. Each site gets the
+// started), then a passed step-up, taken atomically by this call: one confirmation covers the whole list. Each site gets the
 // latest version its controller reported, nothing else; it starts with the controller's next heartbeat.
 //   POST { items: [{ site_id, component: 'controller'|'os' }] } → { results: [{ site_id, component, ok, request_id?, reason?, message? }] }
 import { ownerGuard } from '@/app/lib/owner';
 import { readCapped } from '@/app/lib/body';
 import { rateLimited } from '@/app/lib/ratelimit';
 import { activityCtx } from '@/app/lib/client-info';
-import { hasStepUp, spendStepUp, STEP_UP_REQUIRED } from '@/app/lib/step-up';
+import { takeStepUp, STEP_UP_REQUIRED } from '@/app/lib/step-up';
 import { parseInstall, requestOne, resolveTargets, type InstallResult } from '@/app/lib/updates-api';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -26,10 +26,16 @@ export async function POST(request: Request) {
   if (await rateLimited(`upd:install:${who.email}`, 30, 3600)) return json({ error: 'too_many', message: 'Too many update requests. Try again later.' }, 429);
   const t = await resolveTargets(who.email, [...new Set(p.items.map((i) => i.site_id))]);
   if (!t.ok) return json({ error: t.error, message: t.message }, t.status);
-  if (!(await hasStepUp(who.sessionId))) return json(STEP_UP_REQUIRED, 403);
-  await spendStepUp(who.sessionId); // used up before anything starts: a replay of this request needs a new confirmation
+  // checked and used up in one step: of two parallel presses on one confirmation only one gets through
+  if (!(await takeStepUp(who.sessionId))) return json(STEP_UP_REQUIRED, 403);
   const ctx = activityCtx(request);
-  const results: InstallResult[] = [];
-  for (const it of p.items) results.push(await requestOne(who.email, t.targets.find((x) => x.l.id === it.site_id)!, it.component, ctx));
+  // per site: one that fails never turns the whole list into an error after the confirmation was used
+  const results: InstallResult[] = await Promise.all(p.items.map(async (it) => {
+    try {
+      return await requestOne(who.email, t.targets.find((x) => x.l.id === it.site_id)!, it.component, ctx);
+    } catch {
+      return { site_id: it.site_id, component: it.component, ok: false, reason: 'error', message: 'Could not start it. Try again.' };
+    }
+  }));
   return json({ results });
 }

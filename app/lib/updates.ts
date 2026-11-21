@@ -1,6 +1,8 @@
 // CLOUD-UPD V1: controller updates from the PG Cloud site manager (contract: CLOUD-UPD CONTRACT.md).
 //   heartbeat body  `software`  → parseSoftware (field by field) → SiteStatus.software
-//   KV updcmd:<license id>      = what an owner/admin asked from here: { seq, desired?, request?, until }, 1 day at most
+//   KV updreq:<license id>      = an update an owner/admin started from here (one at a time per site), 1 day at most
+//   KV upddes:<license id>      = channel / auto-update asked from here, with its seq, 1 day at most
+//   Two keys, so the heartbeat (which only ever deletes, and only what it read) never loses a change made meanwhile.
 //   heartbeat reply `command`   = "pgupd1.<b64url(json)>.<b64url(ed25519 sig)>", signed with the lease key over
 //                                 "pgupd1.<b64url(json)>" (the same scheme as the SSO statement, own prefix), fresh
 //                                 iat/exp every beat, bound to the holder's controller id and this site's id.
@@ -16,6 +18,7 @@ import {
 export const UPD_PREFIX = 'pgupd1.';
 export const UPD_TTL_S = 86_400;        // a request nobody picks up is forgotten after a day
 export const UPD_CMD_LIFE_S = 300;      // exp - iat of one signed command (contract: at most 600)
+export const UPD_REQ_EXPIRE_MS = 30 * 60_000; // a request no job picked up in 30 min is not sent any more ("Request expired")
 const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
 const ID_RE = /^[0-9a-f]{32}$/;
 const MAX_TS = 4_102_444_800; // 2100-01-01
@@ -68,47 +71,56 @@ export function parseSoftware(v: unknown): Software | null {
 
 // ---- what was asked from here
 
-export type UpdRecord = {
-  seq: number;
-  desired?: { channel?: UpdChannel; auto_update?: boolean };
-  request?: { id: string; component: UpdComponent; version: string; by: string; at: number };
-  until: number; // ms; the record is gone after this (also KV TTL)
-};
-const key = (licenseId: string) => `updcmd:${licenseId}`;
+export type UpdRequest = { id: string; component: UpdComponent; version: string; by: string; at: number; claimed_by: string };
+export type UpdDesired = { seq: number; desired: { channel?: UpdChannel; auto_update?: boolean }; claimed_by: string; at: number };
+const reqKey = (licenseId: string) => `updreq:${licenseId}`;
+const desKey = (licenseId: string) => `upddes:${licenseId}`;
 
-export async function getUpdRecord(licenseId: string, now = Date.now()): Promise<UpdRecord | null> {
-  const raw = await kvGet(key(licenseId));
+async function readJson<T>(key: string, ok: (v: T) => boolean): Promise<T | null> {
+  const raw = await kvGet(key);
   if (!raw) return null;
-  try {
-    const r = JSON.parse(raw) as UpdRecord;
-    if (!r || typeof r.seq !== 'number' || typeof r.until !== 'number' || r.until <= now) return null;
-    return r;
-  } catch { return null; }
+  try { const v = JSON.parse(raw) as T; return v && ok(v) ? v : null; } catch { return null; }
+}
+export const getRequest = (licenseId: string) => readJson<UpdRequest>(reqKey(licenseId), (v) => typeof v.id === 'string' && isComponent(v.component));
+export const getDesired = (licenseId: string) => readJson<UpdDesired>(desKey(licenseId), (v) => typeof v.seq === 'number' && !!v.desired);
+export const putRequest = (licenseId: string, r: UpdRequest) => kvPut(reqKey(licenseId), JSON.stringify(r), UPD_TTL_S);
+export const putDesired = (licenseId: string, d: UpdDesired) => kvPut(desKey(licenseId), JSON.stringify(d), UPD_TTL_S);
+
+// Delete only what was read: re-read first and leave it when it changed meanwhile (a new request id, a higher seq).
+async function dropRequest(licenseId: string, id: string): Promise<void> {
+  if ((await getRequest(licenseId))?.id === id) await kvDel(reqKey(licenseId));
+}
+async function dropDesired(licenseId: string, seq: number): Promise<void> {
+  const d = await getDesired(licenseId);
+  if (d && d.seq <= seq) await kvDel(desKey(licenseId));
 }
 
-export async function putUpdRecord(licenseId: string, r: UpdRecord, now = Date.now()): Promise<void> {
-  if (!r.desired && !r.request) { await kvDel(key(licenseId)); return; }
-  await kvPut(key(licenseId), JSON.stringify(r), Math.max(60, Math.ceil((r.until - now) / 1000)));
+// 1.2.10 > 1.2.9: numeric per part. -1, 0, 1; "" counts as lowest.
+export function cmpVersion(a: string, b: string): number {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  if (!a || !b) return a === b ? 0 : a ? 1 : -1;
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  return 0;
 }
 
-// The part of a record the page may show (never who asked).
-export function pendingOf(r: UpdRecord | null): Pending | null {
-  if (!r || (!r.desired && !r.request)) return null;
+// A request is done when the controller reports a job with its id as done/failed/refused, or already runs that version
+// (or newer) of that part.
+export function requestDone(r: Pick<UpdRequest, 'id' | 'component' | 'version'>, sw: Software): boolean {
+  if (sw.job && sw.job.id === r.id && JOB_FINAL.includes(sw.job.state)) return true;
+  return !!sw[r.component].version && cmpVersion(sw[r.component].version, r.version) >= 0;
+}
+// Not picked up within 30 minutes (no job carries its id): no longer sent; the row says "Request expired · try again".
+export function requestExpired(r: Pick<UpdRequest, 'id' | 'at'>, sw: Software | null, now = Date.now()): boolean {
+  return now - r.at > UPD_REQ_EXPIRE_MS && sw?.job?.id !== r.id;
+}
+
+// The part the page may show (never who asked).
+export function pendingOf(req: UpdRequest | null, des: UpdDesired | null, sw: Software | null, now = Date.now()): Pending | null {
+  if (!req && !des) return null;
   return {
-    ...(r.desired ? { desired: { ...r.desired } } : {}),
-    ...(r.request ? { request: { id: r.request.id, component: r.request.component, version: r.request.version, at: r.request.at } } : {}),
+    ...(des ? { desired: { ...des.desired } } : {}),
+    ...(req ? { request: { id: req.id, component: req.component, version: req.version, at: req.at, ...(requestExpired(req, sw, now) ? { expired: true } : {}) } } : {}),
   };
-}
-
-// After a heartbeat: what is done is dropped. A request ends when the controller reports a job with its id as done,
-// failed or refused; desired settings end once the controller applied that seq. A controller that turned cloud updates
-// off gets nothing at all (and the record goes).
-export function settle(r: UpdRecord, sw: Software | null): UpdRecord {
-  if (sw && !sw.cloud_allowed) return { seq: r.seq, until: r.until };
-  const next: UpdRecord = { ...r };
-  if (sw && next.request && sw.job && sw.job.id === next.request.id && JOB_FINAL.includes(sw.job.state)) delete next.request;
-  if (sw && next.desired && sw.applied_seq >= next.seq) delete next.desired;
-  return next;
 }
 
 export type UpdCommand = {
@@ -126,26 +138,29 @@ export async function signCommand(c: UpdCommand): Promise<string | null> {
   return sig ? `${msg}.${sig}` : null;
 }
 
-export function buildCommand(r: UpdRecord, controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
-  if (!r.desired && !r.request) return null;
+export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string } },
+  controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
+  if (!p.desired && !p.request) return null;
   return {
-    v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: r.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
-    ...(r.desired ? { desired: { ...r.desired } } : {}),
-    ...(r.request ? { request: { id: r.request.id, component: r.request.component, version: r.request.version } } : {}),
+    v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: p.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
+    ...(p.desired ? { desired: { ...p.desired } } : {}),
+    ...(p.request ? { request: { id: p.request.id, component: p.request.component, version: p.request.version } } : {}),
   };
 }
 
-// The heartbeat side: settle the record with this beat's report, store what is left, and sign a fresh command from it.
-// Only for the holder of the site (the controller id the licence is claimed by). Never fails the heartbeat.
+// The heartbeat side. Only for a beat that carries `software` (an older controller cannot read a command: no read at
+// all) from the holder of the site. What is done, expired for good, or meant for another holder is dropped (only if it
+// is still what was read); a fresh command is signed from the rest. Never fails the heartbeat.
 export async function commandForBeat(license: LicenseRecord, controllerId: string, sw: Software | null, nowMs = Date.now()): Promise<string | null> {
   try {
-    if (!controllerId || license.claimed_by !== controllerId) return null;
-    const r = await getUpdRecord(license.id, nowMs);
-    if (!r) return null;
-    const next = settle(r, sw);
-    if (JSON.stringify(next) !== JSON.stringify(r)) await putUpdRecord(license.id, next, nowMs);
-    if (!sw || !sw.cloud_allowed) return null; // an older controller cannot read it; an opted-out one does not want it
-    const cmd = buildCommand(next, controllerId, license.id, Math.floor(nowMs / 1000));
+    if (!sw || !controllerId || license.claimed_by !== controllerId) return null;
+    let [req, des] = await Promise.all([getRequest(license.id), getDesired(license.id)]);
+    if (!req && !des) return null;
+    // asked for another controller (the licence moved since), or this controller turned cloud updates off
+    if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw))) { await dropRequest(license.id, req.id); req = null; }
+    if (des && (des.claimed_by !== controllerId || !sw.cloud_allowed || sw.applied_seq >= des.seq)) { await dropDesired(license.id, des.seq); des = null; }
+    if (req && requestExpired(req, sw, nowMs)) req = null; // kept for the page ("Request expired"), not sent
+    const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined }, controllerId, license.id, Math.floor(nowMs / 1000));
     return cmd ? await signCommand(cmd) : null;
   } catch {
     return null;
@@ -156,17 +171,14 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
 
 export const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-export function withDesired(r: UpdRecord | null, sw: Software, change: { channel?: UpdChannel; auto_update?: boolean }, now = Date.now()): UpdRecord {
-  const seq = Math.max(r?.seq ?? 0, sw.applied_seq) + 1; // always above what the controller applied, also after a day
-  return { ...(r ?? {}), seq, desired: { ...(r?.desired ?? {}), ...change }, until: now + UPD_TTL_S * 1000 };
+export function nextDesired(des: UpdDesired | null, sw: Software, change: { channel?: UpdChannel; auto_update?: boolean }, claimedBy: string, now = Date.now()): UpdDesired {
+  const same = des && des.claimed_by === claimedBy ? des : null;
+  // always above what the controller applied, also after the record is gone
+  return { seq: Math.max(des?.seq ?? 0, sw.applied_seq) + 1, desired: { ...(same?.desired ?? {}), ...change }, claimed_by: claimedBy, at: now };
 }
 
-export function withRequest(r: UpdRecord | null, sw: Software, req: { component: UpdComponent; version: string; by: string }, now = Date.now()): UpdRecord {
-  return {
-    ...(r ?? {}), seq: Math.max(r?.seq ?? 0, sw.applied_seq),
-    request: { id: newRequestId(), component: req.component, version: req.version, by: req.by, at: now },
-    until: now + UPD_TTL_S * 1000,
-  };
+export function newRequest(req: { component: UpdComponent; version: string; by: string }, claimedBy: string, now = Date.now()): UpdRequest {
+  return { id: newRequestId(), component: req.component, version: req.version, by: req.by, at: now, claimed_by: claimedBy };
 }
 
 export { isChannel, isComponent };

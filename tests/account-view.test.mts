@@ -130,8 +130,9 @@ check('term', termText(thuis) === 'Never expires' && termText({ ...spare, expire
 
 console.log('\nthe page never renders the internal site_id or hostnames as names');
 const fs = await import('node:fs');
-const src = ['app/account/page.tsx', 'app/account/components/SitesSection.tsx'].map((f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8')).join('\n');
+const src = ['app/account/sections/my-sites.tsx', 'app/account/sections/updates.tsx', 'app/account/components/SitesSection.tsx'].map((f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8')).join('\n');
 check('site_id is never read by the page', !/\.site_id\b/.test(src));
 check('the tile title comes from siteName (account-view), not hostname', /site-name[^>]*>\{name\}/.test(src) && !/claimed_hostname\s*\?\?\s*['"]/.test(src));
+check('the Updates tab never reads a hostname', !/hostname/.test(fs.readFileSync(new URL('../app/account/components/UpdatesView.tsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../app/lib/updates-api.ts', import.meta.url), 'utf8')));
 
 done();

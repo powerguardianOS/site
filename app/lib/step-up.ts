@@ -6,7 +6,7 @@
 //                  mailbox, the same proof the sign-in itself rests on.
 // A passed step-up is a grant for this session only (KV stepup:<sha256(session cookie)>, 10 minutes). Adding a passkey
 // or confirming the authenticator app uses it up.
-import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
+import { kvGet, kvPut, kvDel, kvTake } from '@/app/lib/kv';
 import { twoStep, confirmFresh } from '@/app/lib/passkeys';
 import { sendReconfirmCode, verifyReconfirmCode } from '@/app/lib/owner';
 import { rateLimited } from '@/app/lib/ratelimit';
@@ -23,6 +23,11 @@ export async function hasStepUp(sessionId: string): Promise<boolean> {
 }
 export async function spendStepUp(sessionId: string): Promise<void> {
   await kvDel(await keyOf(sessionId)).catch(() => {});
+}
+// Checks and uses up the grant in one step (kvTake): of two parallel requests on one grant, only one passes.
+export async function takeStepUp(sessionId: string): Promise<boolean> {
+  if (!sessionId) return false;
+  try { return await kvTake(await keyOf(sessionId)); } catch { return false; } // fail closed
 }
 async function grant(sessionId: string): Promise<void> {
   await kvPut(await keyOf(sessionId), '1', STEP_UP_TTL_S);

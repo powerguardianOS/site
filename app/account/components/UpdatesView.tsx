@@ -13,6 +13,8 @@ import {
   type Row, type UpdChannel, type UpdComponent, type UpdSite,
 } from '@/app/lib/updates-view';
 import StepUp, { type Need } from './StepUp';
+
+const MAX_ITEMS = 20; // the install route's limit per confirmation
 import { ghostBtn } from './ui';
 
 type Item = { site_id: string; component: UpdComponent };
@@ -26,25 +28,28 @@ const DOT: Record<string, string> = { on: 'bg-[#00C66F]', off: 'bg-zinc-600' };
 // A change the server may want a fresh confirmation for (403 step_up): a passkey first when this account has one, else
 // (or when that is cancelled) the inline StepUp with codes. Then the change is sent again.
 function useGuarded() {
-  const [step, setStep] = useState<{ need: Need; retry: () => void; what: string } | null>(null);
+  const [step, setStep] = useState<{ need: Need; retry: () => void; what: string; error: string } | null>(null);
   const run = useCallback(async (call: () => Promise<Resp>, done: (r: Resp) => void, what: string, fail: (m: string) => void) => {
     const r = await call();
     if (!(r.status === 403 && r.data.error === 'step_up')) { done(r); return; }
     const s = await postJson('/api/account/step-up', { action: 'start' });
     if (!s.ok) { fail(String(s.data.message ?? 'Something went wrong. Try again.')); return; }
     const need = s.data as unknown as Need;
+    let error = '';
     if (need.need === 'second' && need.passkey && passkeySupported()) {
       try {
         const credential = await confirmWithPasskey();
         if (credential && (await postJson('/api/account/step-up', { action: 'verify', credential })).ok) { done(await call()); return; }
+        error = 'That passkey did not work. Try it again, or use a code.';
       } catch (e) {
-        if (!cancelled(e)) fail('That passkey did not work. Try again, or use a code.');
+        if (!cancelled(e)) error = 'That passkey did not work. Try it again, or use a code.';
       }
     }
-    setStep({ need, what, retry: async () => { setStep(null); done(await call()); } });
+    // one next step: the confirmation form (passkey again, or a code), with the passkey's error inside it
+    setStep({ need, what, error, retry: async () => { setStep(null); done(await call()); } });
   }, []);
   const view = (onCancel: () => void) => step && (
-    <StepUp initial={step.need} what={step.what} onDone={step.retry} onCancel={() => { setStep(null); onCancel(); }} />
+    <StepUp initial={step.need} initialError={step.error} what={step.what} onDone={step.retry} onCancel={() => { setStep(null); onCancel(); }} />
   );
   return { run, view, stepping: !!step, clear: () => setStep(null) };
 }
@@ -106,7 +111,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
   }, [sites, isBusy, refresh]);
 
   const c = counts(sites, now);
-  const allCtl = updatable(sites, 'controller', now);
+  const allCtl = updatable(sites, 'controller', now).slice(0, MAX_ITEMS);
   const osAvail = updatable(sites, 'os', now).length;
 
   const visible = useMemo(() => sites.filter((s) => {
@@ -249,7 +254,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
 
   function SoftwareCard({ comp }: { comp: UpdComponent }) {
     const rows = visible.filter((s) => quick !== 'available' || rowFor(s, comp, now).kind === 'available');
-    const all = updatable(rows, comp, now);
+    const all = updatable(rows, comp, now).slice(0, MAX_ITEMS); // one confirmation starts at most 20; press again for the rest
     const k = `all:${comp}`;
     return (
       <section className={`${card} upd-card`} data-component={comp} aria-label={COMPONENT_LABEL[comp]}>

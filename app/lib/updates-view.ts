@@ -39,7 +39,7 @@ export type Software = {
 
 export type Pending = {
   desired?: { channel?: UpdChannel; auto_update?: boolean };
-  request?: { id: string; component: UpdComponent; version: string; at: number };
+  request?: { id: string; component: UpdComponent; version: string; at: number; expired?: true };
 };
 
 // One site as the Updates tab gets it. Never a hostname as a name, never the owner's e-mail.
@@ -103,7 +103,9 @@ export function rowFor(s: UpdSite, c: UpdComponent, now = Date.now()): Row {
   if (!s.online) return { ...base, kind: 'offline', state: lastSeen(s, now) };
   if (!sw) return { ...base, kind: 'old', state: `Update this controller to ${MIN_CONTROLLER} or later to manage updates here` };
   if (!sw.cloud_allowed) return { ...base, kind: 'off', state: 'Updates from PG Cloud are turned off on this controller' };
-  const req = s.pending?.request;
+  const asked = s.pending?.request;
+  const expired = !!asked?.expired && asked.component === c; // not picked up in 30 min: no longer sent, may be asked again
+  const req = asked && !asked.expired ? asked : undefined;
   const job = sw.job && sw.job.component === c ? sw.job : null;
   if (req && req.component === c) {
     if (job && job.id === req.id) {
@@ -118,12 +120,12 @@ export function rowFor(s: UpdSite, c: UpdComponent, now = Date.now()): Row {
   const busyOther = !!req && req.component !== c;
   if (job && IN_PROGRESS.concat('staged_waiting').includes(job.state)) return { ...base, kind: 'job', state: jobLine(job, sw.blocked) };
   const failed = !!job && (job.state === 'failed' || job.state === 'refused') && now - job.at * 1000 < 86_400_000;
-  const failLine = failed ? jobLine(job!, sw.blocked) : '';
+  const failLine = failed ? jobLine(job!, sw.blocked) : expired ? 'Request expired · try again' : '';
   if (part?.available && part.latest) {
     return { ...base, kind: 'available', state: failLine || (busyOther ? 'After the other update' : ''), canUpdate: canManage(s) && !busyOther, failed };
   }
   if (!part?.version) return { ...base, kind: 'unknown', state: c === 'os' ? 'No PG OS on this machine' : '', failed };
-  return { ...base, kind: 'current', state: failLine, failed };
+  return { ...base, kind: 'current', state: failed ? failLine : '', failed };
 }
 
 export type Counts = { available: number; offline: number; online: number; total: number; sitesWithUpdate: number };
@@ -140,5 +142,5 @@ export function updatable(sites: UpdSite[], c: UpdComponent, now = Date.now()): 
 }
 
 // Whether the page should look again soon (something is on its way).
-export const busy = (sites: UpdSite[]) => sites.some((s) => !!s.pending?.request || !!s.pending?.desired
+export const busy = (sites: UpdSite[]) => sites.some((s) => (!!s.pending?.request && !s.pending.request.expired) || !!s.pending?.desired
   || (!!s.software?.job && !JOB_FINAL.includes(s.software.job.state)));

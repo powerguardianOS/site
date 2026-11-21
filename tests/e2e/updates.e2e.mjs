@@ -117,31 +117,31 @@ try {
   check('Cancel + "Confirm" (this account has no passkey; with one it says "Confirm with passkey")', await conf.locator('.upd-cancel').isVisible() && (await conf.locator('.upd-go').textContent()) === 'Confirm');
   check('confirmation open: no sideways scrolling', await noSideScroll(page));
   await conf.locator('.upd-cancel').click();
-  check('Cancel closes it, nothing asked', await hp.locator('.upd-confirm').count() === 0 && !stack.kv.get('updcmd:lic-hp'));
+  check('Cancel closes it, nothing asked', await hp.locator('.upd-confirm').count() === 0 && !stack.kv.get('updreq:lic-hp'));
   await hp.locator('.upd-btn').click();
   const mails0 = stack.mails.filter((m) => m.to === OWNER).length;
   await hp.locator('.upd-go').click();
   await page.locator('#step-up-code').waitFor();
   check('no step-up yet → the account\'s step-up appears inline in the row (two-step off: e-mail code)', await hp.locator('#step-up').isVisible() && /We sent a code to/.test(await hp.locator('#step-up-text').innerText()));
-  check('nothing asked before the confirmation', !stack.kv.get('updcmd:lic-hp'));
+  check('nothing asked before the confirmation', !stack.kv.get('updreq:lic-hp'));
   await demo(page);
   await hp.screenshot({ path: SHOTS + 'cloud-upd-iphone-confirm.png' });
   check('step-up open: no sideways scrolling', await noSideScroll(page));
   await page.fill('#step-up-code', await lastCode(OWNER, mails0 + 1));
   await page.locator('#step-up-go').click();
   await hp.locator('.upd-state', { hasText: 'Requested · starts within a minute' }).waitFor({ timeout: 10_000 });
-  const rec = JSON.parse(stack.kv.get('updcmd:lic-hp') ?? 'null');
-  check('confirmed → "Requested · starts within a minute", button gone', !!rec?.request && await hp.locator('.upd-btn').count() === 0);
+  const rec = JSON.parse(stack.kv.get('updreq:lic-hp') ?? 'null');
+  check('confirmed → "Requested · starts within a minute", button gone', !!rec?.id && await hp.locator('.upd-btn').count() === 0);
   check('exactly one code mail was sent', stack.mails.filter((m) => m.to === OWNER).length === mails0 + 1);
 
   console.log('\nthe controller\'s next heartbeat');
   const st = JSON.parse(stack.kv.get('sitestatus:lic-hp')); st.received_at = Date.now() - 60_000; stack.kv.set('sitestatus:lic-hp', JSON.stringify(st));
   const hb = await phone.request.post(BASE + '/api/cloud/heartbeat', { headers: { authorization: 'Bearer ' + licenses[0].token, 'content-type': 'application/json' },
-    data: { controller_id: CID.hp, site_name: 'HP', devices: [], software: sw({ job: { id: rec.request.id, component: 'controller', state: 'downloading', version: '0.1.123', message: '', at: Math.floor(Date.now() / 1000) } }) } });
+    data: { controller_id: CID.hp, site_name: 'HP', devices: [], software: sw({ job: { id: rec.id, component: 'controller', state: 'downloading', version: '0.1.123', message: '', at: Math.floor(Date.now() / 1000) } }) } });
   const reply = await hb.json();
   const cmd = reply.command ? verifyCmd(reply.command) : null;
   check('the reply carries a pgupd1 command that verifies with the lease public key', hb.status() === 200 && !!cmd, JSON.stringify(reply).slice(0, 120));
-  check('…bound to HP\'s controller and site, with the request', cmd?.controller_id === CID.hp && cmd.site_id === 'lic-hp' && cmd.request.id === rec.request.id && cmd.request.version === '0.1.123');
+  check('…bound to HP\'s controller and site, with the request', cmd?.controller_id === CID.hp && cmd.site_id === 'lic-hp' && cmd.request.id === rec.id && cmd.request.version === '0.1.123');
   await hp.locator('.upd-state', { hasText: 'Updating…' }).waitFor({ timeout: 15_000 });
   check('the page follows by itself: "Updating…"', true);
 
@@ -161,7 +161,7 @@ try {
   await page.fill('#step-up-code', await lastCode(OWNER, mails1 + 1));
   await page.locator('#step-up-go').click();
   await panel.locator('.upd-msg', { hasText: 'Sent' }).waitFor({ timeout: 10_000 });
-  const acRec = JSON.parse(stack.kv.get('updcmd:lic-acer') ?? 'null');
+  const acRec = JSON.parse(stack.kv.get('upddes:lic-acer') ?? 'null');
   check('saved as desired channel Official, "Sent · the controller applies it within a minute"', acRec?.desired?.channel === 'stable');
   await panel.locator('.upd-done').click();
   check('Done closes the panel; the row shows Official (on its way)', await acer.locator('.upd-settings').count() === 0 && /Channel Official/.test(await acer.locator('.upd-chan').textContent()));
