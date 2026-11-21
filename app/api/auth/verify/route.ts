@@ -69,10 +69,14 @@ export async function GET(request: NextRequest) {
     const used = await spendLink(request, token);
     if (!used) return linkProblem(request);
     const loc = new URL(used.res.headers.get('location') ?? '/account', request.url);
-    if (loc.pathname === STEP_PATH) return used.res; // two-step sign-in: on to the code, as with the button
-    const done = page(200, "You're signed in",
-      `<p id="signin-done">You can close this page.</p>` +
-      `<p class="small" style="margin-top:20px"><a href="/account" id="signin-my-sites" style="color:#a1a1aa">Go to My sites</a></p>` +
+    // Two-step sign-in: the tab that asked goes on to the code, so this one only says to close it (one tab, not two).
+    const step = loc.pathname === STEP_PATH;
+    const done = page(200, step ? 'Link confirmed' : "You're signed in",
+      (step
+        ? `<p id="signin-done">Enter your code in the tab where you started. You can close this page.</p>` +
+          `<p class="small" style="margin-top:20px"><a href="${STEP_PATH}" id="signin-code-here" style="color:#a1a1aa">Enter the code here instead</a></p>`
+        : `<p id="signin-done">You can close this page.</p>` +
+          `<p class="small" style="margin-top:20px"><a href="/account" id="signin-my-sites" style="color:#a1a1aa">Go to My sites</a></p>`) +
       `<script>${NUDGE}</script>`,
       { 'Content-Security-Policy': CSP.replace("default-src 'none';", `default-src 'none'; script-src '${await scriptHash(NUDGE)}';`) });
     const out = new NextResponse(done.body, done);

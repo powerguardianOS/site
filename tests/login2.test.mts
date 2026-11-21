@@ -124,7 +124,9 @@ check('after 15 minutes: status expired, code refused, link dead', (await status
 console.log('\ntwo-step accounts keep two-step');
 a = await ask('roy@x.nl');
 r = await get(a.link, `pg_login_req=${a.nonce}`);
-check('same browser, MFA account: on to /login/mfa, no session yet', r.status === 303 && loc(r).pathname === '/login/mfa' && !!cookieVal(r, 'pg_signin') && !cookieVal(r, 'pg_session'));
+const body2 = await r.text();
+check('same browser, MFA account: the link tab says "close this page" (the tab that asked takes the code), no session yet', r.status === 200 && body2.includes('id="signin-done"') && body2.includes('Link confirmed') && !body2.includes('signin-confirm') && !!cookieVal(r, 'pg_signin') && !cookieVal(r, 'pg_session'));
+check('…with a small way to enter the code there instead', body2.includes('id="signin-code-here"') && body2.includes('href="/login/mfa"'));
 const rb = `pg_login_req=${a.nonce}; pg_login_done=1`;
 check('the tab that asked: done', (await status(rb)).state === 'done');
 r = await cont(rb);

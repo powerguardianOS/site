@@ -32,11 +32,12 @@ async function signInByLink(page, email, n) {
   const tab = await page.context().newPage();
   await tab.goto(await stack.lastLink(email, n));
   linkTab = new URL(tab.url()).pathname;
+  linkText = await tab.locator('#signin-done').textContent().catch(() => '');
   await page.waitForURL((u) => new URL(u).pathname !== '/login', { timeout: 10000 });
   await page.waitForLoadState();
   await tab.close();
 }
-let linkTab = '';
+let linkTab = '', linkText = '';
 
 try {
   const ctx = await browser.newContext(phone);
@@ -44,8 +45,8 @@ try {
 
   console.log('owner with a site: two-step setup is part of the sign-in');
   await signInByLink(page, OWNER, 1);
-  check('after the link (same browser, no button): the link tab goes to the setup page, not signed in', linkTab === '/login/mfa');
-  check('…and the tab that asked follows to the setup page too', new URL(page.url()).pathname === '/login/mfa');
+  check('after the link (same browser, no button): the link tab says to close it, one tab goes on', linkTab === '/api/auth/verify' && /You can close this page/.test(linkText));
+  check('…and the tab that asked goes on to the setup page', new URL(page.url()).pathname === '/login/mfa');
   check('no session yet', !(await ctx.cookies()).some((c) => c.name === 'pg_session'));
   check('QR code is shown', await page.locator('#mfa-qr svg').isVisible());
   const add = page.locator('#mfa-add-app');
