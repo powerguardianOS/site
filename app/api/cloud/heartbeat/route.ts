@@ -10,6 +10,7 @@ import { applyControllerPower, parseControllerPower, recordBeat } from '@/app/li
 import type { SiteDevice, SiteStatus } from '@/app/lib/site-status';
 import { privateLan } from '@/app/lib/site-summary';
 import { CONTACT_EMAIL } from '@/app/lib/contact';
+import { commandForBeat, parseSoftware } from '@/app/lib/updates';
 
 const MAX_BODY = 64 * 1024;
 const MAX_DEVICES = 200;
@@ -109,6 +110,7 @@ export async function POST(request: Request) {
   const received = Date.now();
   const ctlPower = parseControllerPower(body.power_24h, received);
   const beat = recordBeat(previous?.power, devices, received, previous?.received_at);
+  const software = parseSoftware(body.software); // CLOUD-UPD: null for an older controller (or a malformed report)
   const status: SiteStatus = {
     site_name: str(body.site_name, 80) || 'My site',
     controller_version: str(body.controller_version, 40),
@@ -118,11 +120,14 @@ export async function POST(request: Request) {
     lan: privateLan(body.lan),
     power: ctlPower ? applyControllerPower(beat, ctlPower) : beat,
     ...(ctlPower?.state === 'no_ups' ? { no_ups: true as const } : {}),
+    ...(software ? { software } : {}),
   };
 
   if (!(await putSiteStatus(license.id, status))) {
     return Response.json({ error: 'storage error' }, { status: 502 });
   }
   const lease = d.kind === 'holder' ? await leaseFor(license, controllerId ?? '', d.leaseUntil, 'licensed', now) : null;
-  return Response.json({ ok: true, lease, lease_valid_until: d.kind === 'holder' ? d.leaseUntil : undefined, state: 'licensed', site_name: name });
+  // CLOUD-UPD: what an owner/admin asked from PG Cloud, signed fresh for this holder (bound to its controller id + site).
+  const command = d.kind === 'holder' && controllerId ? await commandForBeat(license, controllerId, software, received) : null;
+  return Response.json({ ok: true, lease, lease_valid_until: d.kind === 'holder' ? d.leaseUntil : undefined, state: 'licensed', site_name: name, ...(command ? { command } : {}) });
 }

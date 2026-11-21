@@ -99,4 +99,18 @@ check('hist’s token with another site’s id in the body: only hist’s own re
 r = await beat({ power_24h: good({ s: 'b'.repeat(48), m: 'u'.repeat(48) }) }, 'tok-other-' + 'b'.repeat(20));
 check('a guessed token → 401, nothing written', r.status === 401 && kv.get('sitestatus:other') === JSON.stringify(otherStatus));
 
+console.log('\nCLOUD-UPD: the software report rides along');
+const SW = { v: 1, controller: { version: '0.1.122', latest: '0.1.123', available: true }, os: { version: '0.1.107', latest: '', available: false }, channel: 'stable', channels: ['stable'], auto_update: false, cloud_allowed: true, checked_at: 1, blocked: '', applied_seq: 0 };
+back(60_000);
+r = await beat({ power_24h: good(), software: SW });
+s = get('sitestatus:hist');
+check('power_24h and software in one beat: both stored, the reply has no command (nothing asked)', r.status === 200 && s.power.s.length === SLOTS && s.software?.controller.latest === '0.1.123' && !('command' in (await r.json())));
+back(60_000);
+r = await beat({ power_24h: good(), software: { ...SW, v: 9 } });
+check('an unknown software version: dropped, power still stored', r.status === 200 && get('sitestatus:hist').software === undefined && get('sitestatus:hist').power.s.length === SLOTS);
+kv.set('sitestatus:other', JSON.stringify(otherStatus));
+back(60_000);
+await beat({ software: SW, license_id: 'other' });
+check('a software report never lands on another site', kv.get('sitestatus:other') === JSON.stringify(otherStatus));
+
 done();

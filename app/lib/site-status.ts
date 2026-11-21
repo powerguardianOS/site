@@ -1,4 +1,5 @@
 import type { PowerHistory } from '@/app/lib/power-history';
+import type { Software } from '@/app/lib/updates-view';
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
 export type SiteDevice = {
   name: string;
@@ -20,6 +21,7 @@ export type SiteStatus = {
   lan?: string[];      // its private LAN addresses, for the site switcher of the account's other controllers
   power?: PowerHistory; // ACCOUNT-UI: 24 h power history (lib/power-history.ts), carried from beat to beat
   no_ups?: true;        // HIST-24H: the controller said in its last heartbeat that it has no UPS at all
+  software?: Software;  // CLOUD-UPD: versions, channel, auto-update and the cloud job, sanitised (app/lib/updates.ts); absent before 0.1.123
 };
 
 // A controller heartbeats every 60 s; three missed beats = offline.
