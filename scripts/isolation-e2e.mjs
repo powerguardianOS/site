@@ -600,6 +600,30 @@ try {
     ok('…and cannot sign acme\'s current session out', refused((await sec(acme2, { action: 'revoke', ref: acme2Ref?.ref ?? '0'.repeat(16) })).status));
     ok('mallory is still signed in', (await sec(mallory)).status === 200);
   }
+
+  console.log('\nK. CLOUD-UPD: mallory reaches for acme\'s updates');
+  {
+    const lst = (cookie) => fetch(SITE + '/api/account/updates', { headers: { cookie } }).then(j);
+    const ml = await lst(mallory);
+    ok('mallory\'s Updates list names only her own site', ml.status === 200 && (ml.sites ?? []).map((x) => x.id).join() === L.mal && !/Acer|"HP"|Beurs/.test(JSON.stringify(ml)), JSON.stringify(ml).slice(0, 200));
+    const al = await lst(acme);
+    ok('(control) acme\'s list has Acer and HP, never Mal', al.status === 200 && al.sites.length === 2 && !JSON.stringify(al).includes(L.mal), JSON.stringify(al).slice(0, 200));
+    // mallory holds a fresh step-up of her own: only the site decides
+    await sitePost('/api/account/step-up', { action: 'verify', code: totp(totpKeys['mallory@mallory.test']) }, { cookie: mallory });
+    for (const id of [L.acer, L.hp, L.beurs]) {
+      const ins = await sitePost('/api/account/updates/install', { items: [{ site_id: id, component: 'controller' }] }, { cookie: mallory });
+      ok('mallory starts an update on another tenant\'s site → 404, nothing asked', ins.status === 404 && !dev.kv.get('updcmd:' + id), JSON.stringify(ins));
+      const st = await sitePost('/api/account/updates/settings', { site_id: id, channel: 'stable' }, { cookie: mallory });
+      ok('mallory changes its channel → 404, nothing asked', st.status === 404 && !dev.kv.get('updcmd:' + id), JSON.stringify(st));
+    }
+    const mixed = await sitePost('/api/account/updates/install', { items: [{ site_id: L.mal, component: 'controller' }, { site_id: L.acer, component: 'controller' }] }, { cookie: mallory });
+    ok('her own site + acme\'s in one Update all → 404 for all of it', mixed.status === 404 && !dev.kv.get('updcmd:' + L.mal), JSON.stringify(mixed));
+    const cross = await fetch(SITE + '/api/account/updates/install', { method: 'POST', headers: { cookie: acme, 'content-type': 'application/json', origin: 'https://evil.example' }, body: JSON.stringify({ items: [{ site_id: L.acer, component: 'controller' }] }) });
+    ok('acme\'s own cookie from another origin → 403', cross.status === 403, String(cross.status));
+    const noUp = await sitePost('/api/account/updates/install', { items: [{ site_id: L.acer, component: 'controller' }] }, { cookie: acme });
+    ok('(control) acme on her own site gets past the site check (a step-up to give, or a per-site answer — never 404)',
+      (noUp.status === 403 && noUp.error === 'step_up') || (noUp.status === 200 && noUp.results?.[0]?.site_id === L.acer), JSON.stringify(noUp));
+  }
 } catch (e) { console.log(' FAIL  script error', e); fail++; }
 finally {
   cleanup();
