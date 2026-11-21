@@ -53,6 +53,9 @@ check('available only with a valid latest and a real true', evil.controller.avai
 check('channel enum checked; channels filtered + de-duplicated', evil.channel === '' && JSON.stringify(evil.channels) === '["stable","test"]');
 check('booleans only when really true', evil.auto_update === false && evil.cloud_allowed === false);
 check('window fields checked', evil.window!.start === '' && evil.window!.end === '' && evil.window!.tz === '');
+const tzOf = (tz: unknown) => parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '05:00', tz } }))!.window!.tz;
+check('tz: IANA names kept', tzOf('Europe/Amsterdam') === 'Europe/Amsterdam' && tzOf('UTC') === 'UTC' && tzOf('America/Argentina/Buenos_Aires') === 'America/Argentina/Buenos_Aires' && tzOf('Etc/GMT+1') === 'Etc/GMT+1');
+check('tz: a path, "Local", a leading slash, too deep or not a string → ""', [':/etc/localtime', '/etc/localtime', 'Local', 'Europe/', 'a/b/c/d', '../x', 'Europe/Amster dam', 5, 'A'.repeat(65)].every((t) => tzOf(t) === ''));
 check('blocked capped at 160, no markup', evil.blocked.length === 160 && !/[<>]/.test(evil.blocked));
 check('bad numbers → 0', evil.checked_at === 0 && evil.applied_seq === 0);
 check('unknown keys are not kept', !('extra' in evil) && Object.keys(evil).length === 12);

@@ -51,7 +51,8 @@ export function parseSoftware(v: unknown): Software | null {
   const channels = Array.isArray(v.channels) ? CHANNELS.filter((c) => (v.channels as unknown[]).includes(c)) : [];
   const w = isObj(v.window) ? v.window : null;
   const hhmm = (x: unknown) => (typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x) ? x : '');
-  const tz = w && typeof w.tz === 'string' && /^[A-Za-z0-9_+\-/]{1,64}$/.test(w.tz) ? w.tz : '';
+  // IANA names only (Europe/Amsterdam, UTC); older builds may send a path (":/etc/localtime") or "Local" → ""
+  const tz = w && typeof w.tz === 'string' && w.tz.length <= 64 && w.tz !== 'Local' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(w.tz) ? w.tz : '';
   const seq = typeof v.applied_seq === 'number' && Number.isInteger(v.applied_seq) && v.applied_seq >= 0 ? Math.min(v.applied_seq, 2 ** 31) : 0;
   return {
     v: 1,
