@@ -225,6 +225,7 @@ try {
   await dp.screenshot({ path: SHOTS + 'cloud-upd-desktop.png', fullPage: true });
   await desk.close();
 
+  check('/account and /account/updates share one route: an unknown /account/… is 404', (await page.request.get(BASE + '/account/nope')).status() === 404 && (await page.request.get(BASE + '/account/updates/x')).status() === 404);
   check('no dialog (alert/confirm) anywhere', dialogs.length === 0, dialogs.join(' | '));
   check('My sites still has the tabs, Sites current', await (async () => { await page.goto(BASE + '/account'); return (await page.locator('#account-tabs a[aria-current=page]').textContent()) === 'Sites'; })());
 } catch (e) {

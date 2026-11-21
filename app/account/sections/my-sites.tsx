@@ -1,10 +1,10 @@
 import { cookies, headers } from 'next/headers';
 import { getAccountSummary } from '@/app/lib/license-db';
-import SitesSection, { UnusedLicenses } from './components/SitesSection';
-import TwoStepCard from './components/TwoStepCard';
-import PasskeysCard from './components/PasskeysCard';
-import SecurityCard from './components/SecurityCard';
-import FeedbackCard from './components/FeedbackCard';
+import SitesSection, { UnusedLicenses } from '../components/SitesSection';
+import TwoStepCard from '../components/TwoStepCard';
+import PasskeysCard from '../components/PasskeysCard';
+import SecurityCard from '../components/SecurityCard';
+import FeedbackCard from '../components/FeedbackCard';
 import { getPasskeys, viewOf } from '@/app/lib/passkeys';
 import { getSession, countSessions } from '@/app/lib/session';
 import { clientInfo } from '@/app/lib/client-info';
@@ -12,22 +12,19 @@ import { getMfa, mfaRequired } from '@/app/lib/mfa';
 import { sitesWithStatus } from '@/app/lib/site-summary';
 import { accountView } from '@/app/lib/account-view';
 
-export const runtime = 'edge';
-export const dynamic = 'force-dynamic';
-
 // ACCOUNT-UI: "My sites". One calm tile per site (details live in the console), then one quiet line for licenses not in
 // use and one for the account. Never internal ids ('default-site') or hostnames as names.
-export default async function AccountPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function MySites({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
   const cookieStore = await cookies();
   const sessionId = cookieStore.get('pg_session')?.value ?? '';
   const email = (await getSession(sessionId, undefined, clientInfo(await headers()))) ?? '';
   const summary = await getAccountSummary(email);
-  const [mfa, required, withStatus, params, pks, sessions] = await Promise.all([
+  const params = searchParams;
+  const [mfa, required, withStatus, pks, sessions] = await Promise.all([
     getMfa(email),
     mfaRequired(email),
     // Connector add-ons belong to a site and only raise its capacity — they are not sites or licenses of their own here.
     sitesWithStatus(summary.licenses),
-    searchParams,
     getPasskeys(email),
     countSessions(email).catch(() => 1), // SESSIONS-1
   ]);
