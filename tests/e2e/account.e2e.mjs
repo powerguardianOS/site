@@ -200,6 +200,7 @@ try {
   const dp = await desk.newPage();
   await dp.goto(BASE + '/account');
   await dp.locator('article.site-card').first().waitFor();
+  await hydrated(dp, 'button[data-action=more]'); // hovering before React has bound the strip's handlers shows nothing
   const tops = await dp.locator('article.site-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   check('desktop: tiles side by side in a grid', new Set(tops).size < tops.length, tops.join(','));
   check('desktop: no sideways scrolling', await noSideScroll(dp));
