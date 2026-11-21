@@ -6,22 +6,24 @@
 import { useEffect, useState } from 'react';
 import { cancelled, passkeySupported, postJson, confirmWithPasskey } from '@/app/lib/webauthn-client';
 
-type Need = { need: 'email'; to: string } | { need: 'second'; passkey: boolean; totp: boolean };
+export type Need = { need: 'email'; to: string } | { need: 'second'; passkey: boolean; totp: boolean };
 
-export default function StepUp({ what, onDone, onCancel }: { what: string; onDone: () => void; onCancel: () => void }) {
-  const [need, setNeed] = useState<Need | null>(null);
+// initial: what POST step-up {action:'start'} already answered (CLOUD-UPD tries a passkey first): no second start, no second mail.
+export default function StepUp({ what, onDone, onCancel, initial }: { what: string; onDone: () => void; onCancel: () => void; initial?: Need }) {
+  const [need, setNeed] = useState<Need | null>(initial ?? null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (initial) return;
     let live = true;
     postJson('/api/account/step-up', { action: 'start' }).then((r) => {
       if (!live) return;
       if (r.ok) setNeed(r.data as unknown as Need); else setError(String(r.data.message ?? 'Something went wrong. Try again.'));
     });
     return () => { live = false; };
-  }, []);
+  }, [initial]);
 
   const verify = async (viaPasskey: boolean) => {
     setBusy(true); setError('');

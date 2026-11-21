@@ -53,7 +53,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <SitesSection view={view} />
       )}
 
-      <div className="space-y-1 border-t border-white/[0.06] pt-4">
+      <div id="account" className="scroll-mt-4 space-y-1 border-t border-white/[0.06] pt-4">
         <UnusedLicenses unused={view.unused} open={params.add === '1'} />
         {/* CLOUD-MFA */}
         <TwoStepCard initial={{ enabled: !!mfa?.totp, since: mfa?.created_at ?? null, recovery_left: mfa && (mfa.totp || passkeys.length) ? mfa.recovery.length : 0, required, passkeys: passkeys.length }}

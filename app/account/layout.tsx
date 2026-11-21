@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getSession } from '@/app/lib/session';
+import AccountTabs from './components/AccountTabs';
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
@@ -38,6 +39,8 @@ export default async function AccountLayout({ children }: { children: React.Reac
           </Link>
         </div>
       </div>
+
+      <AccountTabs />
 
       {children}
     </div>
