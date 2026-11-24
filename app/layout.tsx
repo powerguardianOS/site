@@ -96,7 +96,7 @@ function NavLink({ href, label }: { href: string; label: string }) {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${ibmPlexSans.variable} ${fraunces.variable}`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${ibmPlexSans.variable} ${fraunces.variable}`}>
       <body className="bg-[#060a14] text-[#f0f4ff] antialiased">
         <MobileNav />
 
@@ -126,6 +126,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 {/* Where a customer reaches their sites; signed out, /account sends them to /login first */}
                 <Link
                   href="/account"
+                  prefetch={false}
                   className="px-4 py-1.5 rounded-lg bg-[#00C66F] text-black text-sm font-semibold hover:bg-[#00b564] transition-all"
                 >
                   My sites

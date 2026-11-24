@@ -103,7 +103,7 @@ try {
   check('the browser that asked now says the sign-in expired, with "Request a new link"', await asker.locator('#signin-new-link').isVisible());
 
   console.log('\nsign out');
-  await page.getByRole('link', { name: 'Sign out' }).tap();
+  await page.getByRole('button', { name: 'Sign out' }).tap();
   await page.waitForURL((u) => new URL(u).pathname === '/');
   await page.goto(BASE + '/account');
   check('after signing out, /account goes to /login again', new URL(page.url()).pathname === '/login');

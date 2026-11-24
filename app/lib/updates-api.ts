@@ -23,8 +23,8 @@ function siteView(l: LicenseRecord, status: SiteStatus | null, role: Access['rol
 
 // The account's own sites in use, then the sites shared with it. Sorted by name.
 export async function listUpdates(email: string, now = Date.now()): Promise<UpdSite[]> {
-  const own = (await getLicensesByEmail(email)).filter((l) => l.plan !== 'addon_connector' && l.status === 'active');
-  const shared = await sharedSites(email, now).catch(() => []);
+  const [mine, shared] = await Promise.all([getLicensesByEmail(email), sharedSites(email, now).catch(() => [])]); // one round trip, not two
+  const own = mine.filter((l) => l.plan !== 'addon_connector' && l.status === 'active');
   const entries: { l: LicenseRecord; role: Access['role'] }[] = own.map((l) => ({ l, role: 'owner' as const }));
   for (const s of shared) {
     if (entries.some((e) => e.l.id === s.site_id)) continue;

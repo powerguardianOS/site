@@ -70,6 +70,7 @@ try {
 
   await signInByLink(page, PLAIN, 1);
   check('the e-mail link signs in (no passkey yet, no two-step)', new URL(page.url()).pathname === '/account');
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(page, '#passkeys-manage');
   check('no "add a passkey" banner: the quiet "Passkeys: None · Add" line is the single place', (await page.locator('#passkey-offer').count()) === 0
     && (await page.locator('#passkeys').innerText()).replace(/\s+/g, ' ').trim() === 'Passkeys: None · Add');
@@ -119,7 +120,8 @@ try {
   const acc = JSON.parse(stack.kv.get('passkeys:' + PLAIN));
   acc.creds.push({ ...acc.creds[0], id: 'demo-second-passkey-id-0000000000000000000', name: 'iCloud Keychain · iPhone', synced: true, created_at: new Date(Date.now() - 9 * 86_400_000).toISOString(), last_used_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), counter: 0 });
   stack.kv.set('passkeys:' + PLAIN, JSON.stringify(acc));
-  await page.reload();
+  await page.goto(BASE + '/account/settings'); // the Account tab
+  await hydrated(page, '#passkeys-manage');
   await page.locator('#passkeys-manage').click();
   await page.locator('#passkeys-list li').nth(1).waitFor();
   check('the list says when each passkey was last used', (await page.locator('#passkeys-list li').first().textContent()).includes('used just now'));
@@ -210,7 +212,7 @@ try {
     { id: 'demo-phone-passkey-1-00000000000000000000000', jwk, alg: -7, name: 'iCloud Keychain · iPhone', created_at: at(24 * 12), last_used_at: at(0.2), counter: 0, synced: true, aaguid: '' },
     { id: 'demo-phone-passkey-2-00000000000000000000000', jwk, alg: -7, name: 'Windows Hello · Windows', created_at: at(24 * 40), last_used_at: at(24 * 6), counter: 4, synced: false, aaguid: '' },
   ] }));
-  await page.reload();
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await page.locator('#passkeys-manage').tap();
   await page.locator('#passkeys-list li').nth(1).waitFor();
   check('iPhone account: passkey list, no sideways scrolling', await noSideScroll(page));

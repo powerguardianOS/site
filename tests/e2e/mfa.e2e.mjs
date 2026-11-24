@@ -70,6 +70,7 @@ try {
   await page.locator('#mfa-continue').tap();
   await page.waitForURL(/\/account$/);
   check('then on to /account', true);
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(page, '#two-step-manage');
   await page.locator('#two-step-manage').tap(); // ACCOUNT-UI: one quiet line, details open inline
   await page.locator('#two-step').scrollIntoViewIfNeeded();
@@ -93,7 +94,7 @@ try {
   check('the statement says mfa: true (this session passed two-step)', body?.mfa === true);
 
   console.log('\naccount card: new recovery codes');
-  await page.goto(BASE + '/account');
+  await page.goto(BASE + '/account/settings');
   await hydrated(page, '#two-step-manage');
   await page.locator('#two-step-manage').tap();
   await page.locator('#two-step-new-codes').tap();
@@ -106,7 +107,7 @@ try {
   await page.locator('#two-step-done').tap();
 
   console.log('\nsign in again with a recovery code');
-  await page.getByRole('link', { name: 'Sign out' }).tap();
+  await page.getByRole('button', { name: 'Sign out' }).tap();
   await page.waitForURL((u) => new URL(u).pathname === '/');
   await signInByLink(page, OWNER, 2);
   check('the two-step page asks for the code', (await page.locator('h1').textContent()) === 'Two-step sign-in' && await page.locator('#mfa-code').isVisible());
@@ -125,6 +126,7 @@ try {
   await page.waitForURL(/\/account$/);
 
   console.log('\naccount card: an account with sites keeps two-step on (CLOUD-AUTH review)');
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(page, '#two-step-manage');
   await page.locator('#two-step-manage').tap();
   await page.locator('#two-step-required').waitFor();
@@ -136,6 +138,7 @@ try {
   const p2 = await ctx2.newPage();
   await signInByLink(p2, PLAIN, 1);
   check('no two-step page: straight to /account', new URL(p2.url()).pathname === '/account' && linkTab === '/api/auth/verify');
+  await p2.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(p2, '#two-step-manage');
   check('the account line offers "Set up" while off', (await p2.locator('#two-step-manage').textContent()) === 'Set up');
   await p2.locator('#two-step-manage').tap();

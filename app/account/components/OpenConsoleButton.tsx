@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface Props {
   licenseId: string;
@@ -11,6 +11,9 @@ interface Props {
 // permanent license token baked into the URL. Instead this mints a
 // short-lived scoped session server-side (see /api/account/relay-session)
 // and opens that — the long-lived token never reaches the browser.
+//
+// The console opens in this same tab (Roy, 2026-11): no new tab, so no about:blank first and no window.open after a
+// fetch (which popup blockers and iOS treat badly); the console's "All sites" brings you back here.
 //
 // ACCOUNT-UI: the whole site tile is the click target (a transparent button over the tile); the small "Open ↗" in the
 // tile's corner is its visible affordance. Place it inside a `relative` tile.
@@ -30,19 +33,21 @@ export default function OpenConsoleButton({ licenseId, name }: Props) {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Could not open console');
+        setLoading(false);
         return;
       }
-      // In the installed app (standalone) the same window: a new tab would leave the app for Safari, which has another
-      // cookie jar (no PG Cloud session there), and the console's "All sites" brings you back here.
-      const inApp = (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches === true;
-      if (inApp) window.location.assign(data.console_url);
-      else window.open(data.console_url, '_blank', 'noopener,noreferrer');
+      window.location.assign(data.console_url); // stays "Opening…" until the console page arrives
     } catch {
       setError('Network error');
-    } finally {
       setLoading(false);
     }
   }
+  // Back from the console (page restored from the back/forward cache): the tile is a tile again, not "Opening…".
+  useEffect(() => {
+    const reset = (e: PageTransitionEvent) => { if (e.persisted) setLoading(false); };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
 
   return (
     <>

@@ -156,8 +156,11 @@ try {
   const box = await hq.boundingBox();
   await page.touchscreen.tap(box.x + 90, box.y + 36); // on the name
   for (let i = 0; i < 50 && !opened; i++) await page.waitForTimeout(100);
-  check('tapping the tile asks a short-lived session for this site and opens it in a new tab', asked?.license_id === 'lic-hq' && opened === 'https://example.test/console/demo', JSON.stringify(asked) + ' ' + opened);
-  for (const p of phone.pages()) if (p !== page) await p.close();
+  await page.waitForURL('https://example.test/console/demo').catch(() => {});
+  check('tapping the tile asks a short-lived session for this site and opens it in this same tab', asked?.license_id === 'lic-hq' && opened === 'https://example.test/console/demo' && page.url() === opened && phone.pages().length === 1, JSON.stringify(asked) + ' ' + opened);
+  await page.goto(BASE + '/account');
+  await hydrated(page, 'button[data-action=more]');
+  await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach((e) => e.remove())); // next dev's own badge/notices, not the page
 
   console.log('\n"⋯": details, Rename and Controller inline (no modal, no toast)');
   asked = null;
@@ -182,7 +185,7 @@ try {
   check('"2 licenses not in use · How to use" as one line', (await unused.locator('summary').innerText()).trim() === '2 licenses not in use · How to use' && !(await unused.locator('li.unused-license').first().isVisible()));
   await unused.locator('summary').tap();
   check('…expands inline with how to use and the 2 licenses (no add-on)', await unused.locator('li.unused-license').count() === 2 && (await unused.innerText()).includes('Settings → License') && await unused.locator('li.unused-license').first().isVisible());
-  check('Account: "Two-step sign-in: On · Manage" and "+ Add licenses"', (await page.locator('#two-step-state').textContent()) === 'On' && (await page.locator('#two-step-manage').textContent()) === 'Manage' && await page.locator('#add-licenses').isVisible());
+  check('"+ Add licenses" next to the licenses, the account lines not on My sites', await page.locator('#add-licenses').isVisible() && await page.locator('#two-step-manage').count() === 0);
   check('"+ Add site" leads to the unused licenses, opened', (await page.locator('#add-site').getAttribute('href')).includes('add=1'));
 
   console.log('\na site without a usable name');

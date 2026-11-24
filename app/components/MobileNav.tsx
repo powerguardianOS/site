@@ -124,6 +124,7 @@ export default function MobileNav() {
         <nav className="flex flex-col p-6 space-y-4 text-lg">
           <Link
             href="/account"
+            prefetch={false}
             onClick={() => setOpen(false)}
             className="inline-flex w-fit px-4 py-2 rounded-lg bg-[#00C66F] text-black text-base font-semibold"
           >

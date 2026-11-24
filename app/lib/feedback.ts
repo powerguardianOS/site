@@ -19,6 +19,7 @@
 import { kvGetMany, kvList, kvListValues, kvPut } from '@/app/lib/kv';
 import { rateLimited } from '@/app/lib/ratelimit';
 import { readCapped } from '@/app/lib/body';
+import { notifyAdmin, type AdminNotice } from '@/app/lib/admin-notify';
 
 export const KINDS = ['bug', 'idea'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -96,6 +97,22 @@ const newId = () => {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 };
 
+// The admin's notice of a new item. Subject: kind and the account's address (a session's or a license owner's, never
+// typed in this form); the text is the customer's words, in its own box.
+export function feedbackNotice(item: FeedbackItem): AdminNotice {
+  const kind = item.kind === 'bug' ? 'Problem' : 'Idea';
+  return {
+    subject: `New feedback (${kind}) — ${item.email}`,
+    lead: `A customer sent ${item.kind === 'bug' ? 'a problem' : 'an idea'}.`,
+    fields: [['Account', item.email], ['Kind', kind], ['From', item.source === 'controller' ? 'Controller' : 'Website'],
+      ...(item.license_id ? [['License', item.license_id] as [string, string]] : []), ...(item.version ? [['Version', item.version] as [string, string]] : []),
+      ...(item.report_id ? [['Problem report', item.report_id] as [string, string]] : [])],
+    visitor: { label: 'Written by the customer', text: item.text },
+    path: '/admin/feedback',
+    button: 'Open feedback',
+  };
+}
+
 // The whole POST: size cap, JSON, validation, the daily limit (per license or account: who.bucket), then store.
 export async function submitFeedback(request: Request, who: Reporter): Promise<Answer> {
   const raw = await readCapped(request, MAX_BODY).catch(() => '');
@@ -118,6 +135,7 @@ export async function submitFeedback(request: Request, who: Reporter): Promise<A
     console.error('[feedback] not stored:', err instanceof Error ? err.message : 'error');
     return { status: 503, body: { error: 'unavailable' } };
   }
+  await notifyAdmin(feedbackNotice(item)); // never fails the feedback
   return { status: 200, body: { id: item.id } };
 }
 

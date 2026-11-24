@@ -9,6 +9,10 @@ export type EmailOptions = {
   lead?: string;      // replaces the first paragraph of the text in the HTML part (e.g. "Tap the button…")
   button?: { label: string; url: string };
   code?: string;
+  // Admin notices: form fields as label/value rows, and what a visitor wrote in a box of its own. All escaped, never
+  // turned into links (a visitor's URL stays text).
+  fields?: [string, string][];
+  visitor?: { label: string; text: string };
 };
 
 const GREEN = '#00C66F';
@@ -33,13 +37,14 @@ function paragraphs(text: string, skipUrl?: string): string[] {
 }
 
 export function renderEmailHtml(subject: string, text: string, opts: EmailOptions = {}): string {
-  const { button, code, heading, lead } = opts;
+  const { button, code, heading, lead, fields, visitor } = opts;
   const body = paragraphs(text, button?.url);
 
   // When a code box is shown, drop the plain "code is: 123456" line — the
   // box carries it; keep the surrounding instructions.
   const shown = code ? body.filter((p) => !p.includes(code)) : body;
   if (lead) shown.splice(0, 1, lead);
+  if (fields || visitor) shown.splice(1); // admin notice: the HTML shows the rows and the box; the rest of the text is the plain part
   const intro = shown.map(
     (p) =>
       `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2933;" class="pg-text">${linkify(esc(p)).replace(/\n/g, '<br>')}</p>`,
@@ -50,6 +55,15 @@ export function renderEmailHtml(subject: string, text: string, opts: EmailOption
   const spaced = code && /^\d{6}$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
   const codeBlock = code
     ? `<div style="margin:4px 0 24px;padding:16px 12px;text-align:center;background:#effcf5;border:1px solid #b7ebcf;border-radius:10px;font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:34px;letter-spacing:6px;font-weight:700;color:#0a2a1a;" class="pg-code">${esc(spaced!)}</div>`
+    : '';
+
+  const fieldsBlock = fields?.length
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border-collapse:collapse;font-size:14px;line-height:1.5;">${fields.map(([k, v]) =>
+        `<tr><td style="padding:3px 16px 3px 0;color:#8a949e;vertical-align:top;white-space:nowrap;" class="pg-muted">${esc(k)}</td><td style="padding:3px 0;color:#1f2933;word-break:break-word;" class="pg-text">${esc(v) || '—'}</td></tr>`).join('')}</table>`
+    : '';
+  const visitorBlock = visitor
+    ? `<p style="margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8a949e;" class="pg-muted">${esc(visitor.label)}</p>
+       <div style="margin:0 0 20px;padding:12px 14px;border-left:3px solid #d0d5da;background:#f6f7f8;border-radius:6px;font-size:14px;line-height:1.55;color:#1f2933;white-space:pre-wrap;word-break:break-word;" class="pg-quote pg-text">${esc(visitor.text)}</div>`
     : '';
 
   const buttonBlock = button
@@ -75,6 +89,7 @@ export function renderEmailHtml(subject: string, text: string, opts: EmailOption
     .pg-muted { color:#98a29d !important; }
     .pg-foot { border-top-color:#262b29 !important; }
     .pg-link { color:#4ade80 !important; }
+    .pg-quote { background:#1b201e !important; border-left-color:#3a423f !important; }
     .pg-code { background:#10261b !important; border-color:#1d5a3a !important; color:#d9fbe8 !important; }
   }
   @media only screen and (max-width:620px) { .pg-pad { padding:24px 20px !important; } }
@@ -93,6 +108,7 @@ export function renderEmailHtml(subject: string, text: string, opts: EmailOption
     <tr><td style="padding:32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;" class="pg-pad">
       <h1 style="margin:0 0 14px;font-size:22px;line-height:1.3;color:#0a0f0d;" class="pg-text">${esc(heading ?? subject)}</h1>
       ${intro.slice(0, 1).join('')}
+      ${fieldsBlock}${visitorBlock}
       ${buttonBlock}${codeBlock}
       ${intro.slice(1).join('')}${rawLink}
     </td></tr>

@@ -17,7 +17,7 @@ const S = await import('../app/lib/session.ts');
 const { parseUserAgent, maskIp, clientInfo, placeLabel } = await import('../app/lib/client-info.ts');
 const { GET, POST } = await import('../app/api/account/security/route.ts');
 const { POST: relaySession } = await import('../app/api/account/relay-session/route.ts');
-const { GET: logout } = await import('../app/api/auth/logout/route.ts');
+const { GET: logout, POST: logoutPost } = await import('../app/api/auth/logout/route.ts');
 const { POST: magic } = await import('../app/api/auth/magic/route.ts');
 const { POST: confirmLink } = await import('../app/api/auth/verify/route.ts');
 const { createMagicToken } = await import('../app/lib/magic-link.ts');
@@ -146,6 +146,12 @@ check('signed out 10 s after sign-in → refused at once, inside the 2-minute gr
 const fresh2 = await S.createSession('acme@acme.test');
 await logout(new NextRequest(SITE + '/api/auth/logout', { headers: { cookie: 'pg_session=' + fresh2 } }));
 check('Sign out (logout) inside the grace → that cookie is dead too', (await S.getSession(fresh2)) === null);
+const fresh3 = await S.createSession('acme@acme.test');
+const forgedOut = await logoutPost(new NextRequest(SITE + '/api/auth/logout', { method: 'POST', headers: { cookie: 'pg_session=' + fresh3, origin: 'https://evil.example' } }));
+check('Sign out button (POST) from another site → 403, the session stays', forgedOut.status === 403 && (await S.getSession(fresh3)) === 'acme@acme.test');
+const own = await logoutPost(new NextRequest(SITE + '/api/auth/logout', { method: 'POST', headers: { cookie: 'pg_session=' + fresh3, origin: new URL(SITE).origin } }));
+check('Sign out button (POST) from this site → 303 to /, cookie cleared, session dead', own.status === 303 && new URL(own.headers.get('location')!).pathname === '/'
+  && /pg_session=;/.test(own.headers.get('set-cookie') ?? '') && (await S.getSession(fresh3)) === null);
 
 console.log('\nSign out all other devices');
 const extra = await S.createSession('acme@acme.test', { client: client(ANDROID, '9.9.9.9') });

@@ -20,7 +20,7 @@ const WHAT: Partial<Record<SecurityEvent, string>> = {
 };
 
 export async function securityMail(email: string, kind: SecurityEvent, ctx: { name?: string; device?: string; place?: string; ip?: string; signedOut?: number } = {}): Promise<void> {
-  const url = siteBase() + '/account';
+  const url = siteBase() + '/account/settings'; // the Account tab: passkeys, password, signed-in devices
   const what = kind === 'passkey.add' ? `Passkey: ${ctx.name || 'Passkey'}.`
     : kind === 'totp.on' ? 'An authenticator app now gives the second step.'
     : WHAT[kind] ? WHAT[kind]!

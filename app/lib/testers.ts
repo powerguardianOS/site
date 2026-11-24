@@ -6,6 +6,7 @@ import { kvGet, kvList, kvPut } from '@/app/lib/kv';
 import { rateLimited, clientIp } from '@/app/lib/ratelimit';
 import { sendEmail } from '@/app/lib/email';
 import { readCapped } from '@/app/lib/body';
+import { notifyAdmin, type AdminNotice } from '@/app/lib/admin-notify';
 
 export const PROTECTS = ['nas', 'servers', 'network', 'other'] as const;
 export type Protect = (typeof PROTECTS)[number];
@@ -62,6 +63,18 @@ export type SignUp = { status: number; body: Record<string, unknown> };
 export const CONFIRM_SUBJECT = "You're on the PowerGuardian tester waitlist";
 export const CONFIRM_TEXT = `Hi,\n\nThanks for joining the PowerGuardian tester waitlist. We invite testers in small groups and read every sign-up ourselves. We will e-mail you when it is your turn.\n\nWhat you get: PowerGuardian Pro free during the beta, and a direct line to the maker.\nWhat we ask: install it on your own hardware, tell us about your UPS and devices, and tell us what works and what does not.\n\nDid not sign up? Ignore this e-mail; we will not contact you.\n\n— PowerGuardian`;
 
+// The admin's notice of a new sign-up. Subject: the address only (validated by parseTester); everything typed is a field.
+export function testerNotice(t: Tester): AdminNotice {
+  return {
+    subject: `New tester sign-up — ${t.email}`,
+    lead: 'Someone joined the tester waitlist. Their answers (as typed by the visitor):',
+    fields: [['E-mail', t.email], ['Name', t.name], ['Country', t.country], ['UPS', t.ups], ['Number of UPSes', String(t.ups_count)],
+      ['Protects', t.protects.map((p) => PROTECT_LABEL[p]).join(', ')], ['Heard of us', t.heard], ['Signed up', t.created_at]],
+    path: '/admin/testers',
+    button: 'Open testers',
+  };
+}
+
 // The whole POST /api/tester flow: JSON only, size cap, honeypot, validation, rate limits per IP and per address
 // (fail closed: it sends mail), store, and the fixed confirmation mail — only for a new address.
 export async function signUpTester(request: Request): Promise<SignUp> {
@@ -90,6 +103,7 @@ export async function signUpTester(request: Request): Promise<SignUp> {
     return { status: 503, body: { ok: false, error: 'Service unavailable — please try again.' } };
   }
 
+  let created: Tester;
   try {
     // Already on the list: the same answer as a new sign-up, and nothing changes (no overwrite, no mail).
     if (await getTester(p.value.email)) return { status: 200, body: { ok: true } };
@@ -97,10 +111,12 @@ export async function signUpTester(request: Request): Promise<SignUp> {
     const rec: Tester = { ...p.value, created_at: now };
     await kvPut(key(rec.email), JSON.stringify(rec));
     await sendEmail(rec.email, CONFIRM_SUBJECT, CONFIRM_TEXT);
+    created = rec;
   } catch (err) {
     console.error('[tester] sign-up not completed:', err instanceof Error ? err.message : 'error');
     return { status: 503, body: { ok: false, error: 'Could not save your sign-up — please try again.' } };
   }
+  await notifyAdmin(testerNotice(created)); // only a new sign-up gets here; never fails it
   return { status: 200, body: { ok: true } };
 }
 

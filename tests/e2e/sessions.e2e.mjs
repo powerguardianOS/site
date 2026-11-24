@@ -85,7 +85,7 @@ try {
   await phone.addCookies([cookie(S.phone)]);
   const page = await phone.newPage();
   let dialogs = 0; page.on('dialog', (d) => { dialogs++; d.dismiss(); });
-  await page.goto(BASE + '/account');
+  await page.goto(BASE + '/account/settings');
   await hydrated(page, '#security-manage');
 
   console.log('one quiet line on the account page');
@@ -167,7 +167,7 @@ try {
   const winAgain = session(EMAIL, { created: now - 6 * 3600_000, seen: now - 4 * 3600_000, method: 'link', via: 'totp', ua: WIN_EDGE, ip: '91.12.3.4', country: 'DE', city: 'Berlin' });
   await desk.addCookies([cookie(deskS)]);
   const dp = await desk.newPage();
-  await dp.goto(BASE + '/account');
+  await dp.goto(BASE + '/account/settings');
   await hydrated(dp, '#security-manage');
   check('desktop: "3 active sessions"', (await dp.locator('#security-count').textContent()) === '3 active sessions');
   await dp.locator('#security-manage').click();

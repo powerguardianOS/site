@@ -3,7 +3,6 @@
 // CLOUD-MFA: "Two-step sign-in" card. Everything happens inside the card (no modal, no toast).
 // PASSKEYS-1: two-step is on with the authenticator app or a passkey (PasskeysCard); "enabled" here is the app.
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { cancelled, passkeySupported, confirmWithPasskey } from '@/app/lib/webauthn-client';
 import StepUp from './StepUp';
 
@@ -35,7 +34,7 @@ function CodeField({ value, onChange, id }: { value: string; onChange: (v: strin
   );
 }
 
-export default function TwoStepCard({ initial, extra }: { initial: TwoStepStatus; extra?: ReactNode }) {
+export default function TwoStepCard({ initial }: { initial: TwoStepStatus }) {
   const [expanded, setExpanded] = useState(false);
   const [status, setStatus] = useState<TwoStepStatus | null>(initial);
   const [mode, setMode] = useState<Mode>('idle');
@@ -114,7 +113,6 @@ export default function TwoStepCard({ initial, extra }: { initial: TwoStepStatus
             {expanded ? 'Close' : on ? 'Manage' : 'Set up'}
           </button>
         </p>
-        {extra}
       </div>
 
       {expanded && (

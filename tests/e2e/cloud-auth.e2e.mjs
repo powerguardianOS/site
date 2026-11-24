@@ -94,6 +94,7 @@ try {
   codes = (await page.locator('#mfa-codes li').allTextContents()).map((s) => s.trim());
   await page.locator('#mfa-continue').tap();
   await page.waitForURL(/\/account$/);
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(page, '#password-manage');
   check('account page: "Password: Not set · Set password"', (await page.locator('#password').innerText()).replace(/\s+/g, ' ').trim() === 'Password: Not set · Set password');
   await page.locator('#password-manage').tap();
@@ -198,6 +199,7 @@ try {
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false }); // no autofill pick while signing in by link
   await signInByLink(page, PK, 1, 'click');
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
+  await page.goto(BASE + '/account/settings'); // the Account tab
   await hydrated(page, '#passkeys-manage');
   await page.locator('#passkeys-manage').click();
   await page.locator('#passkey-add').click();
