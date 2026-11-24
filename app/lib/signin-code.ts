@@ -29,7 +29,7 @@ function randomHex(bytes: number): string {
   const a = new Uint8Array(bytes); crypto.getRandomValues(a);
   return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-function sixDigits(): string {
+export function sixDigits(): string {
   const a = new Uint32Array(1);
   for (;;) { crypto.getRandomValues(a); if (a[0] < 4_294_000_000) return String(a[0] % 1_000_000).padStart(6, '0'); }
 }
@@ -42,6 +42,20 @@ export function sameHex(a: string, b: string): boolean {
 }
 
 const reqKey = (id: string) => `signin:req:${id}`;
+
+// CLOUD-AUTH review: a password change ends every sign-in that was started before it — unused sign-in links, mail codes
+// and pending two-step pages (they are kept under random ids, so a per-account time mark decides). Kept 1 hour: longer
+// than any of them lives (link 15, code 15, two-step page 10 minutes).
+const epochKey = (email: string) => `signin:epoch:${email.trim().toLowerCase()}`;
+export async function bumpSignInEpoch(email: string, now = Date.now()): Promise<void> {
+  await kvPut(epochKey(email), String(now), 3600);
+}
+// True when a sign-in started at `startedAt` came before the account's last password change.
+export async function startedBeforeEpoch(email: string, startedAt: number): Promise<boolean> {
+  const raw = await kvGet(epochKey(email));
+  const t = raw ? Number(raw) : 0;
+  return t > 0 && startedAt < t;
+}
 const ttlLeft = (exp: number, now: number) => Math.max(60, Math.ceil((exp - now) / 1000));
 
 // id = sha256(nonce): what the link record and the KV key carry.
@@ -106,7 +120,7 @@ export async function checkSignInCode(nonce: string, code: string, now = Date.no
   if (!raw) return { error: 'expired' };
   let rec: SignInRequest;
   try { rec = JSON.parse(raw); } catch { await kvDel(reqKey(id)); return { error: 'expired' }; }
-  if (!(rec.exp > now) || rec.tries >= CODE_MAX_TRIES || rec.state !== 'pending') { await kvDel(reqKey(id)); return { error: 'expired' }; }
+  if (!(rec.exp > now) || rec.tries >= CODE_MAX_TRIES || rec.state !== 'pending' || await startedBeforeEpoch(rec.email, rec.exp - CODE_TTL_S * 1000)) { await kvDel(reqKey(id)); return { error: 'expired' }; }
   if (/^\d{6}$/.test(code) && sameHex(await sha(code + '|' + nonce), rec.h)) { await kvDel(reqKey(id)); return { email: rec.email }; }
   const tries = rec.tries + 1;
   if (tries >= CODE_MAX_TRIES) await kvDel(reqKey(id));

@@ -104,7 +104,7 @@ console.log('\nsign-in: account with two-step');
 r = await confirm('owner@x.nl');
 const sid2 = cookieOf(r, 'pg_signin');
 html = await (await getStep(sid2)).text();
-check('asks "Enter the 6-digit code from your authenticator app", no QR', html.includes('Enter the 6-digit code from your authenticator app') && !html.includes('id="mfa-qr"') && html.includes('Use a recovery code'));
+check('asks "Enter the 6-digit code from your authenticator app", no QR', html.includes('Enter the 6-digit code from your authenticator app') && !html.includes('id="mfa-qr"') && html.includes('href="/login/mfa?m=recovery"'));
 r = await postStep(sid2, { code: setupCode });
 check('the code that was already used at setup is refused (works once)', r.status === 401);
 tick();

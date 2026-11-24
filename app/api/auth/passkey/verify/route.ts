@@ -4,11 +4,12 @@ export const runtime = 'edge';
 // challenge). A verified passkey (user verification required) is both factors: the session gets mfa:true and the
 // browser goes on like after the e-mail link (a controller's sign-in, a site switch, or the account).
 // Limits: 20 tries per IP and the account's code limit (10 per 15 minutes) — as for codes.
+// CLOUD-AUTH: /login's visible "Use your passkey" and the e-mail field's autofill both come here (any account's passkey).
 import { NextRequest, NextResponse } from 'next/server';
 import { sameOrigin } from '@/app/lib/page-html';
 import { rateLimited, clientIp } from '@/app/lib/ratelimit';
 import { codeAttemptsExceeded } from '@/app/lib/mfa';
-import { finishAssertion, ownerOfAssertion, passkeyHint, PK_COOKIE, PK_PATH } from '@/app/lib/passkeys';
+import { finishAssertion, ownerOfAssertion, PK_COOKIE, PK_PATH } from '@/app/lib/passkeys';
 import { WebAuthnError } from '@/app/lib/webauthn';
 import { withSession, signInTarget, clearSignInNext } from '@/app/lib/signin-step';
 import { logAudit } from '@/app/lib/audit';
@@ -20,8 +21,7 @@ const clearCookie = (res: NextResponse) => { res.cookies.set(PK_COOKIE, '', { ht
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return json({ ok: false, error: 'origin' }, 403);
   if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return json({ ok: false, error: 'json' }, 415);
-  // B2: expect = the hint of the address typed on /login (optional); a passkey of another account is then refused.
-  const body = (await request.json().catch(() => null)) as { credential?: unknown; expect?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { credential?: unknown } | null;
   const cred = (body?.credential && typeof body.credential === 'object' ? body.credential : {}) as never;
   const owner = await ownerOfAssertion(cred);
   try {
@@ -33,18 +33,15 @@ export async function POST(request: NextRequest) {
   const bind = request.cookies.get(PK_COOKIE)?.value ?? '';
   try {
     if (!/^[0-9a-f]{64}$/.test(bind)) throw new WebAuthnError('challenge');
-    if (typeof body?.expect === 'string' && owner && body.expect !== await passkeyHint(owner)) throw new WebAuthnError('other_account');
     const r = await finishAssertion('signin', 'cookie:' + bind, cred);
     await logAudit({ actor: r.email, role: 'owner', action: 'signin.passkey', email: r.email, detail: r.name });
     const target = signInTarget(request);
-    const res = await withSession(json({ ok: true, next: target, hint: await passkeyHint(r.email) }), r.email, true, request, { method: 'passkey' });
+    const res = await withSession(json({ ok: true, next: target }), r.email, true, request, { method: 'passkey' });
     clearSignInNext(request, res);
     return clearCookie(res);
   } catch (e) {
     const code = e instanceof WebAuthnError ? e.code : 'error';
-    // B2 (review): a passkey of another account than the typed address is that person's own choice in the browser
-    // dialog, not an attack on the passkey's account: nothing goes into that account's activity.
-    if (owner && code !== 'other_account') await logAudit({ actor: owner, role: 'owner', action: 'signin.passkey_refused', email: owner, detail: code, ...activityCtx(request) });
+    if (owner) await logAudit({ actor: owner, role: 'owner', action: 'signin.passkey_refused', email: owner, detail: code, ...activityCtx(request) });
     const error = code === 'unknown_credential' ? 'unknown' : code === 'challenge' ? 'expired' : 'failed';
     return clearCookie(json({ ok: false, error }, 401));
   }

@@ -13,8 +13,9 @@ export type SessionRow = {
 export function methodText(s: Pick<OwnSession, 'method' | 'via' | 'mfa'>): string {
   if (!s.method) return s.mfa ? 'Two-step sign-in' : 'Signed in before this list existed';
   if (s.method === 'passkey') return 'Passkey';
-  const first = s.method === 'code' ? 'Email code' : 'Email link';
-  return s.via === 'recovery' ? `${first} + recovery code` : s.via === 'passkey' ? `${first} + passkey` : s.via === 'totp' || s.mfa ? `${first} + authenticator` : first;
+  const first = s.method === 'password' ? 'Password' : s.method === 'code' ? 'Email code' : 'Email link';
+  return s.via === 'recovery' ? `${first} + recovery code` : s.via === 'passkey' ? `${first} + passkey` : s.via === 'email' ? `${first} + email code`
+    : s.via === 'totp' || s.mfa ? `${first} + authenticator` : first;
 }
 
 export function sessionRows(list: OwnSession[], currentH: string): SessionRow[] {
@@ -51,6 +52,9 @@ export function activityRow(e: ActivityEvent): ActivityRow {
     case 'passkey.remove': title = 'Passkey removed'; detail = (e.detail ?? '').split(' · confirmed')[0]; warn = true; break;
     case 'passkey.cloned': title = 'A passkey looked copied and was refused'; detail = e.detail ?? ''; warn = true; break;
     case 'signin.passkey_refused': title = `A passkey was refused${times}`; warn = true; break;
+    case 'signin.password_refused': title = `Wrong password${times}`; detail = 'At sign-in'; warn = true; break; // CLOUD-AUTH
+    case 'password.set': title = e.detail === 'changed' ? 'Password changed' : 'Password set'; break;
+    case 'password.remove': title = 'Password removed'; detail = 'Signing in uses the email link'; warn = true; break;
     case 'mfa.recovery': title = 'New recovery codes made'; detail = 'The old ones stopped working'; break;
     case 'session.revoke': title = 'Signed out a device'; detail = e.detail ?? ''; break;
     case 'session.revoke_others': title = 'Signed out all other devices'; detail = e.detail ?? ''; break;

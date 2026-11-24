@@ -32,12 +32,6 @@
     var b = /Edg\//.test(ua) ? 'Edge' : /Firefox\/|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
     return d && b ? d + ' · ' + b : d || b || 'This device';
   }
-  // B2: this device used a passkey for this account → its /login offers the passkey next time (app/lib/webauthn-client.ts).
-  function keepHint(h) {
-    if (typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)) return;
-    try { var a = JSON.parse(localStorage.getItem('pg_pk') || '[]'); if (!Array.isArray(a)) a = [];
-      a = [h].concat(a.filter(function (x) { return x !== h; })).slice(0, 5); localStorage.setItem('pg_pk', JSON.stringify(a)); } catch (e) { /* private mode */ }
-  }
   function say(msg) { errEl.textContent = msg; errEl.hidden = !msg; }
   function post(action, body) {
     return fetch('/login/mfa?passkey=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), credentials: 'same-origin' })
@@ -58,7 +52,7 @@
     main.appendChild(p);
     var card = document.createElement('div'); card.className = 'card';
     var ol = document.createElement('ol'); ol.id = 'mfa-codes';
-    ol.setAttribute('style', 'margin:0;padding-left:28px;font-family:ui-monospace,Menlo,monospace;font-size:16px;line-height:1.9;color:#fafafa;-webkit-user-select:all;user-select:all');
+    ol.setAttribute('style', 'margin:0;padding-left:28px;font-family:ui-monospace,Menlo,monospace;font-size:16px;line-height:1.9;color:var(--fg);-webkit-user-select:all;user-select:all');
     codes.forEach(function (c) { var li = document.createElement('li'); li.textContent = c; ol.appendChild(li); });
     card.appendChild(ol); main.appendChild(card);
     var c2 = document.createElement('div'); c2.className = 'card';
@@ -79,7 +73,7 @@
           var r = c.response;
           return post('verify', { credential: { id: c.id, rawId: b64u(c.rawId), type: c.type, response: {
             clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature), userHandle: b64u(r.userHandle) } } });
-        }).then(function (d) { if (d.ok && d.next) { keepHint(d.hint); location.assign(d.next); } else { failed(d); done(); } });
+        }).then(function (d) { if (d.ok && d.next) { location.assign(d.next); } else { failed(d); done(); } });
       }).catch(function (e) { if (!e || e.name !== 'NotAllowedError') say('That passkey did not work. Try again.'); done(); });
     } else {
       post('register-options').then(function (o) {
@@ -90,7 +84,7 @@
           return post('register', { device: device(), credential: { id: c.id, rawId: b64u(c.rawId), type: c.type, response: {
             clientDataJSON: b64u(r.clientDataJSON), attestationObject: b64u(r.attestationObject) } } });
         }).then(function (d) {
-          if (d.ok && d.next) { keepHint(d.hint); if (d.recovery_codes && d.recovery_codes.length) showCodes(d.recovery_codes, d.next); else location.assign(d.next); }
+          if (d.ok && d.next) { if (d.recovery_codes && d.recovery_codes.length) showCodes(d.recovery_codes, d.next); else location.assign(d.next); }
           else { failed(d); done(); }
         });
       }).catch(function (e) { if (!e || e.name !== 'NotAllowedError') say('The passkey could not be added. Try again, or use an authenticator app below.'); done(); });

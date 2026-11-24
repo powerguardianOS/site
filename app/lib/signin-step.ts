@@ -9,6 +9,7 @@ import { clientInfo, activityCtx } from '@/app/lib/client-info';
 import { mfaRequired, newSecret, sealSecret } from '@/app/lib/mfa';
 import { twoStep } from '@/app/lib/passkeys';
 import { REOPEN_NEXT_COOKIE, reopenTarget } from '@/app/lib/console-reopen';
+import { startedBeforeEpoch } from '@/app/lib/signin-code';
 
 export const STEP_COOKIE = 'pg_signin';
 export const STEP_PATH = '/login/mfa';
@@ -21,6 +22,8 @@ export type PendingSignIn = {
   mode: 'verify' | 'setup';
   method?: SignInMethod;        // SESSIONS-1: how the first step was done (mail link or 6-digit mail code)
   setup_secret?: string;        // sealed new secret (setup mode)
+  mail?: { h: string; exp: number; sent: number }; // CLOUD-AUTH: a mailed code as the second step (only after a password)
+  mail_ok?: boolean;            // CLOUD-AUTH review: setup after a password — the mailbox was proven first (see /login/mfa)
   tries: number;
   exp: number;
 };
@@ -45,7 +48,12 @@ export async function getPending(id: string): Promise<PendingSignIn | null> {
   if (!/^[0-9a-f]{64}$/.test(id)) return null;
   const raw = await kvGet(stepKey(id));
   if (!raw) return null;
-  try { const p = JSON.parse(raw) as PendingSignIn; return p.exp > Date.now() ? p : null; } catch { return null; }
+  let p: PendingSignIn;
+  try { p = JSON.parse(raw) as PendingSignIn; } catch { return null; }
+  if (!(p.exp > Date.now())) return null;
+  // CLOUD-AUTH review: a two-step page started before the account's last password change is over
+  if (await startedBeforeEpoch(p.email, p.exp - STEP_TTL_S * 1000)) { await kvDel(stepKey(id)); return null; }
+  return p;
 }
 export const savePending = (id: string, p: PendingSignIn) => kvPut(stepKey(id), JSON.stringify(p), STEP_TTL_S);
 export const dropPending = (id: string) => kvDel(stepKey(id));
@@ -72,7 +80,7 @@ export function clearSignInNext(request: NextRequest, res: NextResponse): void {
 
 export const methodLabel = (method: SignInMethod | undefined, via?: SecondStep) =>
   method === 'passkey' ? 'Passkey'
-    : `${method === 'code' ? 'Email code' : 'Email link'}${via === 'totp' ? ' + authenticator' : via === 'recovery' ? ' + recovery code' : via === 'passkey' ? ' + passkey' : ''}`;
+    : `${method === 'password' ? 'Password' : method === 'code' ? 'Email code' : 'Email link'}${via === 'totp' ? ' + authenticator' : via === 'recovery' ? ' + recovery code' : via === 'passkey' ? ' + passkey' : via === 'email' ? ' + email code' : ''}`;
 
 // Sets pg_session and the security headers on a response that ends a sign-in. SESSIONS-1: the session notes the browser,
 // place and sign-in method, and the account's activity gets "Signed in".
@@ -86,7 +94,7 @@ export async function withSession(res: NextResponse, email: string, mfa: boolean
   return res;
 }
 
-// After the sign-in link is confirmed: straight in, or on to the two-step page.
+// After the first step (the sign-in link or mail code, CLOUD-AUTH: or the password): straight in, or on to the two-step page.
 export async function afterLinkConfirmed(request: Request, email: string, next: string, method: SignInMethod = 'link'): Promise<NextResponse> {
   // PASSKEYS-1: the authenticator app or a passkey (either one is the second step).
   const ts = await twoStep(email);

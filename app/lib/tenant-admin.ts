@@ -6,6 +6,7 @@ import { deleteAllPasskeys } from '@/app/lib/passkeys';
 import { revokeAllSessions } from '@/app/lib/session';
 import { deleteActivity } from '@/app/lib/audit';
 import { deleteMfa } from '@/app/lib/mfa';
+import { deletePassword } from '@/app/lib/password';
 
 export type DeleteResult =
   | { ok: true; licenses: number }
@@ -40,6 +41,7 @@ export async function deleteTenant(email: string, confirm: unknown, adminEmail: 
   await revokeAllSessions(target);  // B2 (SESSIONS-1): its signed-in browsers end at once
   await deleteActivity(target);     // …and its activity list goes
   await deleteMfa(target);          // …and its authenticator secret and recovery codes
+  await deletePassword(target);     // CLOUD-AUTH: …and its password
   await deleteAccount(target);
   return { ok: true, licenses: tenant?.licenses.length ?? 0 };
 }

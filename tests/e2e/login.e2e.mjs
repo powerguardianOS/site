@@ -19,7 +19,7 @@ async function askOn(page, email) {
   await page.goto(BASE + '/login');
   await hydrated(page);
   await page.fill('input[type=email]', email);
-  await page.getByRole('button', { name: 'Send sign-in link' }).tap();
+  await page.locator('#signin-submit').tap();
   await page.getByText('Check your inbox').waitFor();
 }
 
@@ -32,7 +32,7 @@ try {
   check('/account without a session goes to /login', new URL(page.url()).pathname === '/login');
   await hydrated(page);
   await page.fill('input[type=email]', EMAIL);
-  await page.getByRole('button', { name: 'Send sign-in link' }).tap();
+  await page.locator('#signin-submit').tap();
   await page.getByText('Check your inbox').waitFor();
   check('"Check your inbox" is shown', true);
   check('in a browser: a magic link only, no code field', await page.locator('#signin-code').count() === 0);
@@ -78,7 +78,7 @@ try {
   await p2.screenshot({ path: SHOTS + 'login-expired.png' });
   await hydrated(p2);
   await p2.fill('input[type=email]', EMAIL);
-  await p2.getByRole('button', { name: 'Send sign-in link' }).tap();
+  await p2.locator('#signin-submit').tap();
   await p2.getByText('Check your inbox').waitFor();
   check('a new link can be asked for from that page', true);
   const fresh = await stack.lastLink(EMAIL, 2);

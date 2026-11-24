@@ -29,8 +29,8 @@ export const TOUCH_MS = 5 * 60_000;
 export const MAX_SESSIONS = 20;
 const KEY_INFO = 'pg_session cookie v1';
 
-export type SignInMethod = 'link' | 'code' | 'passkey'; // B2: passkey = passwordless (PASSKEYS-1)
-export type SecondStep = 'totp' | 'recovery' | 'passkey';
+export type SignInMethod = 'link' | 'code' | 'passkey' | 'password'; // B2: passkey = passwordless (PASSKEYS-1); CLOUD-AUTH: password
+export type SecondStep = 'totp' | 'recovery' | 'passkey' | 'email'; // CLOUD-AUTH: email = a mailed code, only after a password
 export type SessionRecord = {
   email: string; expires: number; mfa?: boolean;
   created?: number; seen?: number; method?: SignInMethod; via?: SecondStep;

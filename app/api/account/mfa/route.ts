@@ -82,6 +82,10 @@ export async function POST(request: Request) {
 
   const before = await twoStep(who.email);
   if (action === 'remove' ? !before.totp : !before.on) return json({ error: 'not_on', message: 'Two-step sign-in is off.' }, 409);
+  // CLOUD-AUTH review: an account that manages sites never turns two-step off (the app may go while a passkey stays).
+  if (action === 'remove' && before.passkeys === 0 && await mfaRequired(who.email)) {
+    return json({ error: 'required', message: 'Your account manages sites, so two-step sign-in stays on. Add a passkey first if you want to remove the app.' }, 409);
+  }
   const ok = await confirmFresh(who.email, who.sessionId, body);
   if (!ok.ok) {
     if (ok.error === 'invalid_code') await log('auth.mfa_failed');

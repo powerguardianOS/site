@@ -17,7 +17,7 @@ import { createSignInRequest, reqCookie, doneCookie, CODE_TTL_S } from '@/app/li
 import { logAudit } from '@/app/lib/audit';
 import { activityCtx } from '@/app/lib/client-info';
 
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
 export async function requestSignIn(request: Request, mode: 'register' | 'magic'): Promise<NextResponse> {
   const body = await request.json().catch(() => null);

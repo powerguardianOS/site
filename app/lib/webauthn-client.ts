@@ -92,30 +92,3 @@ export async function confirmWithPasskey(): Promise<Record<string, unknown> | nu
   const c = await navigator.credentials.get(requestFromJson(o.data.publicKey as Record<string, unknown>));
   return credentialJson(c);
 }
-
-// ---- "this device has a passkey for that address" (the login page skips the e-mail for it)
-// localStorage pg_pk = [hint, …]: hint = sha256 of the lower-case address with a fixed prefix (app/lib/passkeys.ts
-// passkeyHint makes the same on the server). Only this device ever compares it: the server never says whether an address
-// has a passkey, so nobody can probe addresses. The e-mail itself is not stored on the device.
-const HINT_KEY = 'pg_pk'
-const HINT_RE = /^[0-9a-f]{64}$/
-export async function hintOf(email: string): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pg passkey hint|' + email.trim().toLowerCase()))
-  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('')
-}
-function readHints(): string[] {
-  try { const a = JSON.parse(localStorage.getItem(HINT_KEY) ?? '[]'); return Array.isArray(a) ? a.filter((h) => typeof h === 'string' && HINT_RE.test(h)) : [] } catch { return [] }
-}
-export function saveHint(hint: unknown, on = true) {
-  if (typeof hint !== 'string' || !HINT_RE.test(hint)) return
-  try {
-    const rest = readHints().filter((h) => h !== hint)
-    const next = on ? [hint, ...rest].slice(0, 5) : rest
-    if (next.length) localStorage.setItem(HINT_KEY, JSON.stringify(next)); else localStorage.removeItem(HINT_KEY)
-  } catch { /* private mode */ }
-}
-export async function hasHint(email: string): Promise<boolean> {
-  const hints = readHints()
-  if (!hints.length || !email.includes('@')) return false
-  try { return hints.includes(await hintOf(email)) } catch { return false }
-}

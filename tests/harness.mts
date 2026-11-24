@@ -15,6 +15,7 @@ export const DAY = 86_400_000;
 process.env.CLOUDFLARE_KV_NAMESPACE_ID = 'ns';
 process.env.CLOUDFLARE_API_TOKEN = 't';
 process.env.ADMIN_EMAIL = 'admin@powerguardian.cloud';
+process.env.PASSWORD_PEPPER ??= 'test-only-pepper-not-a-secret-0123456789'; // CLOUD-AUTH (tests only)
 
 const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair;
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
