@@ -1,11 +1,11 @@
 // PASSKEYS-1 in real browsers, against the local HTTPS stack (fake KV + Brevo, next dev on https://localhost:3100;
 // the relying party is "localhost" there, powerguardian.cloud in production).
 //   Chromium + a CDP virtual authenticator (internal, resident keys, user verification): the full ceremony.
-//     /login has ONE button (B2: no passkey button, no account card) → e-mail sign-in → "Passkeys · Add" (the only place;
-//     no banner) → recovery codes → passkey list → sign out → autofill signs in with the passkey → the typed address of
-//     this device says Continue and signs in with the passkey (no mail) → remove (confirmed with the passkey) → the
-//     removed passkey is refused and the link goes out instead → an owner with a site sets up two-step with a passkey
-//     during sign-in, then signs in with it.
+//     /login (CLOUD-AUTH, the UniFi model): one main button "Sign in" with a visible "Use your passkey" under it →
+//     e-mail sign-in → "Passkeys · Add" (the only place; no banner) → recovery codes → passkey list → sign out →
+//     autofill signs in with the passkey → "Use your passkey" signs in (no mail) → remove (confirmed with the passkey) →
+//     the removed passkey is refused, the e-mail link still works → an owner with a site sets up two-step with a
+//     passkey during sign-in, then signs in with it.
 //   WebKit iPhone (no virtual authenticator in WebKit): layout of the same screens, including the installed app.
 // Demo data only; screenshots carry a DEMO label.
 //   cd tests/e2e && npm install && PATH=~/dev/.tools/node/bin:$PATH node passkeys.e2e.mjs [shot-dir]
@@ -37,7 +37,7 @@ async function signInByLink(page, email, n, click = 'click') {
   await page.goto(BASE + '/login');
   await hydrated(page);
   await page.fill('input[type=email]', email);
-  await page.getByRole('button', { name: 'Send sign-in link' })[click]();
+  await page.locator('#signin-submit')[click](); // an empty password: the e-mail link
   await page.getByText('Check your inbox').waitFor();
   const tab = await page.context().newPage();
   await tab.goto(await stack.lastLink(email, n));
@@ -45,10 +45,10 @@ async function signInByLink(page, email, n, click = 'click') {
   await page.waitForLoadState();
   await tab.close();
 }
-// B2: one way in on /login — the e-mail field and one button; no passkey button, no account card.
-const oneButton = async (page) => (await page.locator('main button, form button').count()) === 1
-  && (await page.locator('#passkey-signin, #remembered').count()) === 0;
-const hints = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('pg_pk') ?? '[]'));
+// CLOUD-AUTH: /login has ONE main button ("Sign in"); "Use your passkey" and "Forgot password?" are quiet links.
+const loginShape = async (page) => (await page.locator('form button[type=submit]').count()) === 1
+  && (await page.locator('#signin-submit').textContent()) === 'Sign in'
+  && await page.locator('#use-passkey').isVisible() && await page.locator('#forgot-password').isVisible();
 const signOut = async (page) => { await page.goto(BASE + '/api/auth/logout'); await page.waitForLoadState(); };
 
 const chrome = await chromium.launch();
@@ -65,7 +65,7 @@ try {
   await hydrated(page);
   await page.waitForFunction(() => document.querySelector('input[type=email]')?.getAttribute('autocomplete') === 'username webauthn');
   check('the e-mail field offers passkeys in autofill (autocomplete="username webauthn")', (await page.locator('input[type=email]').getAttribute('autocomplete')) === 'username webauthn');
-  check('/login: one button ("Send sign-in link"), no passkey button, no account card', await oneButton(page) && await page.getByRole('button', { name: 'Send sign-in link' }).isVisible());
+  check('/login: one main button "Sign in", "Use your passkey" visible under it', await loginShape(page));
   await shot(page, 'passkeys-login-desktop.png');
 
   await signInByLink(page, PLAIN, 1);
@@ -93,8 +93,6 @@ try {
   check('the list shows the passkey with its device name, added date and "not used yet"', /Mac|Linux|Windows/.test(await page.locator('#passkeys-list li').first().textContent()) && (await page.locator('#passkeys-list li').first().textContent()).includes('not used yet'));
   await page.waitForFunction(() => document.querySelector('#two-step-state')?.textContent === 'On');
   check('Two-step sign-in now says On', (await page.locator('#two-step-state').textContent()) === 'On');
-  const h = await hints(page);
-  check('this device keeps one hash for /login (no e-mail stored)', h.length === 1 && /^[0-9a-f]{64}$/.test(h[0]) && !JSON.stringify(h).includes('pat'));
 
   console.log('\nsign out → autofill → signed in with the passkey');
   const mailsBefore = stack.mails.length;
@@ -103,22 +101,15 @@ try {
   await page.waitForURL(/\/account$/, { timeout: 15000 }).catch(() => {});
   check('autofill (conditional UI) on the e-mail field signs in with the passkey (the virtual authenticator picks it at once)', new URL(page.url()).pathname === '/account');
 
-  console.log('\nthe typed address of this device: Continue → the passkey, no mail');
+  console.log('\n"Use your passkey" → the passkey, no mail');
   await signOut(page);
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false }); // a person ignores the autofill list
   await page.goto(BASE + '/login');
   await hydrated(page);
-  await page.fill('input[type=email]', PLAIN);
-  await page.getByRole('button', { name: 'Continue' }).waitFor();
-  check('the button says Continue for an address this device used a passkey for; still one button', await oneButton(page));
-  await shot(page, 'passkeys-login-continue-desktop.png');
-  await page.fill('input[type=email]', 'someone@else.test');
-  check('…and "Send sign-in link" for any other address', await page.getByRole('button', { name: 'Send sign-in link' }).isVisible());
-  await page.fill('input[type=email]', PLAIN);
   await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.locator('#use-passkey').click();
   await page.waitForURL(/\/account$/, { timeout: 15000 }).catch(() => {});
-  check('Continue + the passkey → signed in, no e-mail sent at all', new URL(page.url()).pathname === '/account' && stack.mails.length === mailsBefore);
+  check('"Use your passkey" (no address typed) → signed in, no e-mail sent at all', new URL(page.url()).pathname === '/account' && stack.mails.length === mailsBefore);
   const sess = (await ctx.cookies()).find((c) => c.name === 'pg_session');
   check('session cookie set (HttpOnly, Secure, Lax)', !!sess && sess.httpOnly && sess.secure && sess.sameSite === 'Lax');
   const audit = [...stack.kv.entries()].filter(([k]) => k.startsWith('audit:')).map(([, v]) => JSON.parse(v));
@@ -149,12 +140,14 @@ try {
   await hydrated(page);
   await page.getByText('That passkey did not work').waitFor({ timeout: 15000 }).catch(() => {});
   check('autofill with the removed passkey → refused, a quiet line, no session', await page.getByText('That passkey did not work').isVisible() && !(await ctx.cookies()).some((c) => c.name === 'pg_session'));
+  await page.locator('#use-passkey').click();
+  await page.locator('#signin-error').waitFor();
+  check('"Use your passkey" with the removed passkey → refused inline, no session', (await page.locator('#signin-error').textContent()).includes('That passkey did not work') && !(await ctx.cookies()).some((c) => c.name === 'pg_session'));
   const before2 = stack.mails.filter((m) => m.to === PLAIN).length;
   await page.fill('input[type=email]', PLAIN);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.locator('#signin-submit').click();
   await page.getByText('Check your inbox').waitFor();
-  check('Continue → the passkey is refused → the sign-in link goes out instead', stack.mails.filter((m) => m.to === PLAIN).length === before2 + 1);
-  check('…and this device stops offering a passkey for that address', (await hints(page)).length === 0);
+  check('…the e-mail link still goes out with "Sign in" and an empty password', stack.mails.filter((m) => m.to === PLAIN).length === before2 + 1);
 
   console.log('\nowner with a site: two-step set up with a passkey during sign-in');
   const ctx2 = await chrome.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 860 } });
@@ -173,7 +166,6 @@ try {
   await p2.locator('#mfa-continue').click();
   await p2.waitForURL(/\/account$/);
   check('then My sites, signed in with two-step', new URL(p2.url()).pathname === '/account');
-  check('the two-step page kept the hint for /login', (await hints(p2)).length === 1);
   await signOut(p2);
   await p2.goto(BASE + '/login');
   await p2.waitForURL(/\/account$/, { timeout: 15000 }).catch(() => {});
@@ -181,7 +173,6 @@ try {
   await signOut(p2);
   // a real person picks the passkey from the autofill list; here the authenticator waits, so the e-mail link can go on
   await cdp2.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: owner.authenticatorId, enabled: false });
-  await p2.evaluate(() => localStorage.removeItem('pg_pk')); // as on a device that never used the passkey for this address
   await signInByLink(p2, OWNER, 2);
   await cdp2.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: owner.authenticatorId, enabled: true });
   check('next time the link asks for the second step', new URL(p2.url()).pathname === '/login/mfa');
@@ -189,7 +180,7 @@ try {
   await shot(p2, 'passkeys-two-step-desktop.png');
   await p2.locator('#mfa-passkey').click();
   await p2.waitForURL(/\/account$/);
-  check('"Use a passkey" passes it → My sites', new URL(p2.url()).pathname === '/account');
+  check('"Use your passkey" passes it → My sites', new URL(p2.url()).pathname === '/account');
 } catch (e) { check('chromium run: ' + (e?.message ?? e), false); }
 finally { await chrome.close(); }
 
@@ -202,7 +193,9 @@ try {
   await page.goto(BASE + '/login');
   await hydrated(page);
   const hasPk = await page.evaluate(() => typeof window.PublicKeyCredential === 'function');
-  check('iPhone /login: one button, no passkey button or account card' + (hasPk ? '' : ' (this WebKit build has no PublicKeyCredential)'), await oneButton(page));
+  check('iPhone /login: one main button, "Use your passkey" under it' + (hasPk ? '' : ' (this WebKit build has no PublicKeyCredential)'), await loginShape(page));
+  const pkBox = await page.locator('#use-passkey').boundingBox();
+  check('iPhone /login: "Use your passkey" is big enough to tap', !!pkBox && pkBox.height >= 44);
   check('iPhone /login: no sideways scrolling', await noSideScroll(page));
   check('iPhone /login: e-mail field uses 16 px text (no zoom)', (await page.locator('input[type=email]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16);
   await shot(page, 'passkeys-login-iphone.png');
@@ -226,21 +219,6 @@ try {
   await page.locator('#passkeys').scrollIntoViewIfNeeded();
   await shot(page, 'passkeys-account-iphone.png', true);
 
-  if (hasPk) {
-    await page.evaluate(async (e) => {
-      const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pg passkey hint|' + e));
-      localStorage.setItem('pg_pk', JSON.stringify([[...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('')]));
-    }, PHONE);
-    await signOut(page);
-    await page.goto(BASE + '/login');
-    await hydrated(page);
-    await page.fill('input[type=email]', PHONE);
-    await page.getByRole('button', { name: 'Continue' }).waitFor();
-    const cb = await page.getByRole('button', { name: 'Continue' }).boundingBox();
-    check('iPhone /login, address with a passkey on this device: one Continue button, big enough to tap, no sideways scrolling', await oneButton(page) && !!cb && cb.height >= 44 && await noSideScroll(page));
-    await shot(page, 'passkeys-login-continue-iphone.png');
-  }
-
   console.log('\nthe installed app (standalone)');
   const app = await wk.newContext(phone);
   await app.addInitScript(() => {
@@ -251,7 +229,7 @@ try {
   const ap = await app.newPage();
   await ap.goto(BASE + '/login');
   await hydrated(ap);
-  check('in the app: the same one button (the passkey via autofill, the 6-digit code comes with the mail)', await oneButton(ap));
+  check('in the app: the same screen (one main button, the passkey link; the 6-digit code comes with the mail)', await loginShape(ap));
   check('app /login: no sideways scrolling', await noSideScroll(ap));
   await shot(ap, 'passkeys-app-iphone.png');
 

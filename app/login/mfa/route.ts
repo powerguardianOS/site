@@ -8,16 +8,30 @@ export const runtime = 'edge';
 // PASSKEYS-1: a passkey is the other second step. verify: "Use a passkey" (when the account has one) next to the code;
 // setup: "Use a passkey" as the first choice, the authenticator app below. The page loads public/mfa-passkey.js, which
 // talks JSON to POST /login/mfa?passkey=options|verify|register-options|register (same cookie, same limits).
+// CLOUD-AUTH (UniFi model, Roy 2026-11): verify shows ONE method — the account's primary one (the authenticator app,
+// else a passkey) — with the 6-digit code in separate boxes (public/login-step.js; a plain field without script). Under
+// it "Verify with Email (ro••••ma@gmail.com)" and "Other methods", an inline list of the other methods this account has
+// (Passkey, Authenticator app, Recovery codes; the e-mail code only once, as "Verify with Email"); ?m=… picks one.
+// The e-mail code is only offered after a PASSWORD: after the e-mail link or mail code it would be the same factor twice.
+// It is 6 digits, mailed on request (3 per pending sign-in, 5 per account per hour), kept as sha256(code|pending id).
+// Security review (CLOUD-AUTH): an e-mail code is a weak second step. Signed in with password + e-mail code the session
+// is NOT two-step (mfa:false): a controller then asks its own authenticator code, and the account page's step-up still
+// wants a passkey / app / recovery code. And a password alone never sets up two-step for an account that has none yet
+// (setup mode): the mailbox is proven with a mailed code first, so a leaked password cannot bind an attacker's app.
 import { NextResponse } from 'next/server';
 import { page, esc, sameOrigin, CSP_PASSKEY } from '@/app/lib/page-html';
-import { twoStep, passkeyHint, requestOptions, creationOptions, finishAssertion, finishRegistration } from '@/app/lib/passkeys';
+import { twoStep, requestOptions, creationOptions, finishAssertion, finishRegistration } from '@/app/lib/passkeys';
 import { WebAuthnError } from '@/app/lib/webauthn';
 import { logAudit } from '@/app/lib/audit';
 import { getPending, savePending, dropPending, stepCookieValue, withSession, STEP_MAX_TRIES, type PendingSignIn } from '@/app/lib/signin-step';
 import { getSession } from '@/app/lib/session';
 import { activityCtx } from '@/app/lib/client-info';
 import { securityMail } from '@/app/lib/security-mail';
-import { redeemCode, enableMfa, openSecret, base32, otpauthUri, qrSvg, groupKey, codeAttemptsExceeded } from '@/app/lib/mfa';
+import { redeemCode, enableMfa, openSecret, base32, otpauthUri, qrSvg, groupKey, codeAttemptsExceeded, getMfa } from '@/app/lib/mfa';
+import { sha, sameHex, sixDigits } from '@/app/lib/signin-code';
+import { maskForStep } from '@/app/lib/password';
+import { sendEmail } from '@/app/lib/email';
+import { rateLimited } from '@/app/lib/ratelimit';
 
 const gone = (request: Request, why: 'timeout' | 'codes') =>
   NextResponse.redirect(new URL('/login?error=' + why, request.url), { status: 303, headers: { 'Cache-Control': 'no-store' } });
@@ -32,36 +46,96 @@ const timedOut = async (request: Request) => {
   return gone(request, 'timeout');
 };
 
-const codeInput = (autofocus: boolean) =>
-  `<label for="mfa-code" class="small" style="display:block;text-align:left;margin:0 0 6px">6-digit code</label>` +
-  `<input id="mfa-code" name="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" ` +
-  `maxlength="7" placeholder="123456" required${autofocus ? ' autofocus' : ''}>`;
+// CLOUD-AUTH: the same field shown as six boxes (public/login-step.js puts the digits in them; paste and one-time-code
+// autofill go to the one real field).
+const codeBoxes = (id: string, autofocus: boolean) =>
+  `<label for="${id}" class="small lbl">6-digit code</label><div class="otp">` +
+  `<input id="${id}" name="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" ` +
+  `maxlength="7" placeholder="123456" required${autofocus ? ' autofocus' : ''}>` +
+  `<div class="otp-boxes" aria-hidden="true">${'<span></span>'.repeat(6)}</div></div>`;
 
 const PK_HEAD = { 'Content-Security-Policy': CSP_PASSKEY };
 const PK_SCRIPT = '<script src="/mfa-passkey.js" defer></script>';
+const STEP_SCRIPT = '<script src="/login-step.js" defer></script>';
 const pkError = '<p class="err" id="pk-error" role="alert" hidden></p>';
 
-async function render(p: PendingSignIn, error = '', status = 200): Promise<Response> {
+type Method = 'totp' | 'passkey' | 'recovery' | 'email';
+const MAIL_CODE_TTL_S = 600;
+const MAIL_CODES_PER_SIGNIN = 3;
+
+// The second steps this pending sign-in may use, the primary one first.
+async function methodsFor(p: PendingSignIn): Promise<Method[]> {
+  const [ts, rec] = await Promise.all([twoStep(p.email), getMfa(p.email)]);
+  const out: Method[] = [];
+  if (ts.totp) out.push('totp');
+  if (ts.passkeys > 0) out.push('passkey');
+  if (rec && rec.recovery.length > 0) out.push('recovery');
+  if (p.method === 'password') out.push('email'); // never after the e-mail link or mail code: the same factor twice
+  return out;
+}
+
+const METHOD_TEXT: Record<Exclude<Method, 'email'>, [string, string]> = {
+  passkey: ['Passkey', 'Face ID, Touch ID, Windows Hello or your phone'],
+  totp: ['Authenticator app', 'The 6-digit code from the app'],
+  recovery: ['Recovery codes', 'One of the codes you saved'],
+};
+const mailSent = (p: PendingSignIn) => !!p.mail && p.mail.exp > Date.now();
+// Setup after a password: the mailbox must be proven before an app or passkey can be bound.
+const needsMailProof = (p: PendingSignIn) => p.mode === 'setup' && p.method === 'password' && !p.mail_ok;
+
+async function render(p: PendingSignIn, error = '', status = 200, want: string | null = null): Promise<Response> {
   const err = error ? `<p class="err" id="mfa-error" role="alert">${esc(error)}</p>` : '';
   if (p.mode === 'verify') {
-    const ts = await twoStep(p.email);
-    const pk = ts.passkeys > 0
-      ? `<div class="card" id="pk-box" data-pk="verify" hidden>${pkError}<button type="button" id="mfa-passkey">Use a passkey</button>` +
+    const methods = await methodsFor(p);
+    const m: Method = methods.includes(want as Method) ? want as Method : methods[0] ?? 'recovery';
+    const masked = esc(maskForStep(p.email));
+    let lead = '', panel = '';
+    if (m === 'totp') {
+      lead = 'Enter the 6-digit code from your authenticator app.';
+      panel = `<form method="post" action="/login/mfa" class="card" id="mfa-totp"><input type="hidden" name="m" value="totp">${err}${codeBoxes('mfa-code', true)}` +
+        `<button type="submit" id="mfa-submit">Verify</button></form>`;
+    } else if (m === 'passkey') {
+      lead = 'Confirm it is you with your passkey.';
+      panel = `<div class="card" id="pk-box" data-pk="verify" hidden>${err}${pkError}<button type="button" id="mfa-passkey">Use your passkey</button>` +
         `<p class="small" style="margin-top:12px">Face ID, Touch ID, Windows Hello or your phone.</p></div>` +
-        (ts.totp ? '' : `<p class="small" id="pk-unsupported" hidden style="margin-top:16px">This browser cannot use passkeys. Open the sign-in link on the device with your passkey, or use a recovery code.</p>`)
+        `<p class="small" id="pk-unsupported" hidden style="margin-top:16px">This browser cannot use passkeys. Choose another method below, or open the sign-in on the device with your passkey.</p>`;
+    } else if (m === 'recovery') {
+      lead = 'Enter one of the recovery codes you saved.';
+      panel = `<form method="post" action="/login/mfa" class="card" id="mfa-recovery-form"><input type="hidden" name="m" value="recovery">${err}` +
+        `<label for="mfa-recovery" class="small lbl">Recovery code</label>` +
+        `<input id="mfa-recovery" name="recovery" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcde-fghij" required autofocus>` +
+        `<button type="submit" id="mfa-recovery-submit">Verify</button><p class="small" style="margin-top:12px">Each recovery code works once.</p></form>`;
+    } else if (mailSent(p)) {
+      lead = `Enter the 6-digit code we sent to <b id="mfa-email-to">${masked}</b>.`;
+      panel = `<form method="post" action="/login/mfa" class="card" id="mfa-email-form"><input type="hidden" name="m" value="email">${err}${codeBoxes('mfa-email-code', true)}` +
+        `<button type="submit" id="mfa-email-submit">Verify</button></form>` +
+        `<form method="post" action="/login/mfa" class="alt"><input type="hidden" name="send" value="email"><button type="submit" class="link" id="mfa-email-resend">Send a new code</button></form>`;
+    } else {
+      lead = `We send a 6-digit code to <b id="mfa-email-to">${masked}</b>.`;
+      panel = `<form method="post" action="/login/mfa" class="card"><input type="hidden" name="send" value="email">${err}<button type="submit" id="mfa-email-send">Send code</button></form>`;
+    }
+    const viaEmail = methods.includes('email') && m !== 'email'
+      ? `<form method="post" action="/login/mfa" class="alt"><input type="hidden" name="send" value="email"><button type="submit" class="link" id="mfa-email">Verify with Email (${masked})</button></form>`
       : '';
-    const app = ts.totp
-      ? (pk ? `<p class="or" id="pk-or" hidden>or</p>` : '') +
-        `<form method="post" action="/login/mfa" class="card">${err}${codeInput(!pk)}<button type="submit" id="mfa-submit"${pk ? ' class="secondary" style="margin-top:0"' : ''}>Sign in</button></form>`
-      : (err ? `<div class="card">${err}</div>` : '');
-    return page(status, 'Two-step sign-in',
-      `<p>${ts.totp && pk ? 'Use a passkey, or enter the 6-digit code from your authenticator app.' : ts.totp ? 'Enter the 6-digit code from your authenticator app.' : 'Confirm it is you with your passkey.'}</p>` +
-      pk + app +
-      `<details style="margin-top:16px"><summary class="small" style="cursor:pointer;text-align:center;list-style:none">${ts.totp ? 'Lost your phone?' : 'Lost your passkey?'} Use a recovery code</summary>` +
-      `<form method="post" action="/login/mfa" class="card"><label for="mfa-recovery" class="small" style="display:block;text-align:left;margin:0 0 6px">Recovery code</label>` +
-      `<input id="mfa-recovery" name="recovery" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="abcde-fghij" required>` +
-      `<button type="submit" id="mfa-recovery-submit">Sign in with recovery code</button><p class="small" style="margin-top:12px">Each recovery code works once.</p></form></details>` +
-      (pk ? PK_SCRIPT : ''), pk ? PK_HEAD : {});
+    // The e-mail code is never in the list: it is either the method shown or "Verify with Email" right above (never twice).
+    const others = methods.filter((x) => x !== m && x !== 'email');
+    const item = (x: Exclude<Method, 'email'>) => { const [name, sub] = METHOD_TEXT[x]; return `<li><a href="/login/mfa?m=${x}" data-method="${x}">${name}<small>${sub}</small></a></li>`; };
+    const other = others.length
+      ? `<details class="other" id="mfa-other"${viaEmail ? '' : ' style="margin-top:16px"'}><summary>Other methods</summary><ul class="methods">${(others as Exclude<Method, 'email'>[]).map(item).join('')}</ul></details>`
+      : '';
+    return page(status, 'Two-step sign-in', `<p>${lead}</p>${panel}${viaEmail}${other}${m === 'passkey' ? PK_SCRIPT : ''}${STEP_SCRIPT}`, PK_HEAD);
+  }
+  if (needsMailProof(p)) {
+    const masked = esc(maskForStep(p.email));
+    const err2 = error ? `<p class="err" id="mfa-error" role="alert">${esc(error)}</p>` : '';
+    return page(status, 'Confirm your email first',
+      `<p>Your account manages sites, so it needs two-step sign-in. Before you set it up, confirm it is you with a code we send to <b id="mfa-email-to">${masked}</b>.</p>` +
+      (mailSent(p)
+        ? `<form method="post" action="/login/mfa" class="card" id="mfa-email-form"><input type="hidden" name="m" value="email">${err2}${codeBoxes('mfa-email-code', true)}` +
+          `<button type="submit" id="mfa-email-submit">Continue</button></form>` +
+          `<form method="post" action="/login/mfa" class="alt"><input type="hidden" name="send" value="email"><button type="submit" class="link" id="mfa-email-resend">Send a new code</button></form>`
+        : `<form method="post" action="/login/mfa" class="card"><input type="hidden" name="send" value="email">${err2}<button type="submit" id="mfa-email-send">Send code</button></form>`) +
+      STEP_SCRIPT, PK_HEAD);
   }
   const secret = p.setup_secret ? await openSecret(p.email, p.setup_secret) : null;
   if (!secret) return page(503, 'Two-step sign-in is not available right now', '<p>Please try again in a few minutes.</p>');
@@ -75,10 +149,10 @@ async function render(p: PendingSignIn, error = '', status = 200): Promise<Respo
     `<p style="margin-bottom:12px"><b>1.</b> Add PowerGuardian to your authenticator app (for example Google Authenticator, Microsoft Authenticator or 1Password)</p>` +
     `<a class="btn phone-only" id="mfa-add-app" href="${esc(uri)}">Add to authenticator app</a>` +
     `<div class="qr" id="mfa-qr" style="display:flex;justify-content:center;margin:12px 0">${qrSvg(uri)}</div>` +
-    `<p class="small">Or scan the code, or type this key:</p><p id="mfa-key" style="font-family:ui-monospace,Menlo,monospace;color:#fafafa;overflow-wrap:anywhere;font-size:15px;-webkit-user-select:all;user-select:all">${esc(groupKey(key))}</p>` +
+    `<p class="small">Or scan the code, or type this key:</p><p id="mfa-key" style="font-family:ui-monospace,Menlo,monospace;color:var(--fg);overflow-wrap:anywhere;font-size:15px;-webkit-user-select:all;user-select:all">${esc(groupKey(key))}</p>` +
     `</div>` +
-    `<form method="post" action="/login/mfa" class="card"><p style="margin-bottom:12px"><b>2.</b> Type the code the app shows</p>${err}${codeInput(false)}` +
-    `<button type="submit" id="mfa-submit">Turn on and sign in</button></form>` + PK_SCRIPT, PK_HEAD);
+    `<form method="post" action="/login/mfa" class="card"><p style="margin-bottom:12px"><b>2.</b> Type the code the app shows</p>${err}${codeBoxes('mfa-code', false)}` +
+    `<button type="submit" id="mfa-submit">Turn on and sign in</button></form>` + PK_SCRIPT + STEP_SCRIPT, PK_HEAD);
 }
 
 const pkJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -91,6 +165,7 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
     if (p.mode !== 'verify' || (await twoStep(p.email)).passkeys === 0) return pkJson({ ok: false, error: 'no_passkey' }, 409);
     return pkJson({ ok: true, publicKey: await requestOptions('step', bind, p.email) });
   }
+  if ((action === 'register-options' || action === 'register') && needsMailProof(p)) return pkJson({ ok: false, error: 'email_first' }, 403);
   if (action === 'register-options') {
     if (p.mode !== 'setup') return pkJson({ ok: false, error: 'not_setup' }, 409);
     return pkJson({ ok: true, publicKey: await creationOptions('step-register', bind, p.email) });
@@ -108,13 +183,13 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
       const r = await finishAssertion('step', bind, (body?.credential ?? {}) as never, p.email);
       await dropPending(id);
       await logAudit({ actor: p.email, role: 'owner', action: 'signin.passkey', email: p.email, detail: `two-step · ${r.name}` });
-      return withSession(pkJson({ ok: true, next: p.next, hint: await passkeyHint(p.email) }), p.email, true, request, { method: p.method, via: 'passkey' });
+      return withSession(pkJson({ ok: true, next: p.next }), p.email, true, request, { method: p.method, via: 'passkey' });
     }
     const r = await finishRegistration('step-register', bind, p.email, (body?.credential ?? {}) as never, '', body?.device);
     await dropPending(id);
     await logAudit({ actor: p.email, role: 'owner', action: 'passkey.add', email: p.email, detail: r.passkey.name, ...activityCtx(request) });
     await securityMail(p.email, 'passkey.add', { name: r.passkey.name, ...activityCtx(request) }); // B2: on every add
-    return withSession(pkJson({ ok: true, next: p.next, hint: await passkeyHint(p.email), recovery_codes: r.recovery_codes ?? [] }), p.email, true, request, { method: p.method, via: 'passkey' });
+    return withSession(pkJson({ ok: true, next: p.next, recovery_codes: r.recovery_codes ?? [] }), p.email, true, request, { method: p.method, via: 'passkey' });
   } catch (e) {
     const code = e instanceof WebAuthnError ? e.code : 'error';
     if (action === 'verify') await logAudit({ actor: p.email, role: 'owner', action: 'signin.passkey_refused', email: p.email, detail: code, ...activityCtx(request) });
@@ -128,7 +203,32 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
 export async function GET(request: Request) {
   const p = await getPending(stepCookieValue(request));
   if (!p) return timedOut(request);
-  return render(p);
+  return render(p, '', 200, new URL(request.url).searchParams.get('m'));
+}
+
+// CLOUD-AUTH: mail a 6-digit code (only after a password): the second step, or the mailbox proof before a setup.
+// A new code replaces the last one.
+async function sendMailCode(id: string, p: PendingSignIn): Promise<Response> {
+  if (p.method !== 'password' || !(p.mode === 'verify' || needsMailProof(p))) return render(p, 'Use one of the methods below.', 409);
+  if ((p.mail?.sent ?? 0) >= MAIL_CODES_PER_SIGNIN) return render(p, 'Too many codes sent for this sign-in. Use another method, or start again.', 429, 'email');
+  try {
+    if (await rateLimited(`mail2:${p.email}`, 5, 3600, true)) return render(p, 'Too many codes sent. Use another method, or try again in an hour.', 429, 'email');
+  } catch {
+    return page(503, 'Sign-in is not available right now', '<p>Please try again in a minute.</p>');
+  }
+  const code = sixDigits();
+  const next: PendingSignIn = { ...p, mail: { h: await sha(code + '|' + id), exp: Math.min(p.exp, Date.now() + MAIL_CODE_TTL_S * 1000), sent: (p.mail?.sent ?? 0) + 1 } };
+  try {
+    await sendEmail(p.email, `Your PowerGuardian verification code: ${code}`,
+      `Your verification code: ${code}\n\nSomeone signed in to your PowerGuardian account with your password and asked for this code. `
+      + `It expires in ${MAIL_CODE_TTL_S / 60} minutes.\n\nNot you? Do not share the code. Sign in with the email link and set a new password on your account page.\n\n— PowerGuardian`,
+      { heading: 'Your verification code', lead: 'Enter this code on the sign-in page. Not you? Do not share it, and set a new password.', code });
+  } catch (err) {
+    console.error('[mfa] verification mail not sent:', err instanceof Error ? err.message : 'error');
+    return render(p, 'Could not send the code. Try again, or use another method.', 503, 'email');
+  }
+  await savePending(id, next);
+  return render(next, '', 200, 'email');
 }
 
 export async function POST(request: Request) {
@@ -139,13 +239,36 @@ export async function POST(request: Request) {
   if (action !== null) return p ? passkeyStep(request, action, id, p) : pkJson({ ok: false, error: 'timeout', next: '/login?error=timeout' }, 410);
   if (!p) return timedOut(request);
   const form = await request.formData().catch(() => null);
+  if (form?.get('send') === 'email') return sendMailCode(id, p);
+  const want = String(form?.get('m') ?? '') || null;
   const code = String(form?.get('code') ?? form?.get('recovery') ?? '');
 
   let limited: boolean;
   try { limited = await codeAttemptsExceeded(p.email); } catch { return page(503, 'Sign-in is not available right now', '<p>Please try again in a minute.</p>'); }
   if (limited) { await dropPending(id); return gone(request, 'codes'); }
+  // The try is counted BEFORE the check (KV has no atomic increment: parallel guesses each still cost a try).
+  const tries = p.tries + 1;
+  if (tries > STEP_MAX_TRIES) { await dropPending(id); return gone(request, 'codes'); }
+  await savePending(id, { ...p, tries });
 
-  if (p.mode === 'verify') {
+  const mailCodeOk = async () => {
+    const digits = code.replace(/\D/g, '');
+    return p.method === 'password' && mailSent(p) && /^\d{6}$/.test(digits) && sameHex(await sha(digits + '|' + id), p.mail!.h);
+  };
+  if (needsMailProof(p)) {
+    // Setup after a password: first the mailbox proof; only then the QR code / passkey.
+    if (want === 'email' && await mailCodeOk()) {
+      const proven: PendingSignIn = { ...p, tries: 0, mail_ok: true, mail: undefined };
+      await savePending(id, proven);
+      return render(proven);
+    }
+  } else if (p.mode === 'verify' && want === 'email') {
+    // CLOUD-AUTH: the mailed code (only ever set after a password, see sendMailCode). Not two-step: mfa stays false.
+    if (await mailCodeOk()) {
+      await dropPending(id);
+      return withSession(NextResponse.redirect(new URL(p.next, request.url), 303), p.email, false, request, { method: p.method, via: 'email' });
+    }
+  } else if (p.mode === 'verify') {
     const r = await redeemCode(p.email, code);
     if (r.ok) {
       await dropPending(id);
@@ -165,7 +288,7 @@ export async function POST(request: Request) {
       await dropPending(id);
       const res = page(200, 'Save your recovery codes',
         `<p>Two-step sign-in is on. If you lose your phone, each of these codes lets you sign in once. Keep them somewhere safe, like a password manager. They are shown only now.</p>` +
-        `<div class="card"><ol id="mfa-codes" style="margin:0;padding-left:28px;font-family:ui-monospace,Menlo,monospace;font-size:16px;line-height:1.9;color:#fafafa;-webkit-user-select:all;user-select:all">` +
+        `<div class="card"><ol id="mfa-codes" style="margin:0;padding-left:28px;font-family:ui-monospace,Menlo,monospace;font-size:16px;line-height:1.9;color:var(--fg);-webkit-user-select:all;user-select:all">` +
         codes.map((c) => `<li>${esc(c)}</li>`).join('') + `</ol></div>` +
         `<div class="card"><a class="btn" id="mfa-continue" href="${esc(p.next)}">I saved my recovery codes</a></div>`);
       await logAudit({ actor: p.email, role: 'owner', action: 'mfa.on', email: p.email, detail: 'at sign-in', ...activityCtx(request) });
@@ -176,8 +299,10 @@ export async function POST(request: Request) {
   // SESSIONS-1: a wrong code after a valid first step is worth telling the owner (repeats within an hour count up).
   await logAudit({ actor: p.email, role: 'owner', action: 'auth.mfa_failed', email: p.email, detail: 'at sign-in', ...activityCtx(request) });
 
-  const tries = p.tries + 1;
   if (tries >= STEP_MAX_TRIES) { await dropPending(id); return gone(request, 'codes'); }
-  await savePending(id, { ...p, tries });
-  return render({ ...p, tries }, `That code did not work. Check the time on your phone and try the newest code. ${STEP_MAX_TRIES - tries} ${STEP_MAX_TRIES - tries === 1 ? 'try' : 'tries'} left.`, 401);
+  const left = `${STEP_MAX_TRIES - tries} ${STEP_MAX_TRIES - tries === 1 ? 'try' : 'tries'} left.`;
+  const why = want === 'email' ? (mailSent(p) ? 'That code did not work. Use the code from our newest email.' : 'That code has expired. Send a new one.')
+    : want === 'recovery' ? 'That recovery code did not work.'
+    : 'That code did not work. Check the time on your phone and try the newest code.';
+  return render({ ...p, tries }, `${why} ${left}`, 401, want);
 }

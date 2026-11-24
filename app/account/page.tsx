@@ -4,11 +4,13 @@ import SitesSection, { UnusedLicenses } from './components/SitesSection';
 import TwoStepCard from './components/TwoStepCard';
 import PasskeysCard from './components/PasskeysCard';
 import SecurityCard from './components/SecurityCard';
+import PasswordCard from './components/PasswordCard';
 import FeedbackCard from './components/FeedbackCard';
 import { getPasskeys, viewOf } from '@/app/lib/passkeys';
 import { getSession, countSessions } from '@/app/lib/session';
 import { clientInfo } from '@/app/lib/client-info';
 import { getMfa, mfaRequired } from '@/app/lib/mfa';
+import { getPassword } from '@/app/lib/password';
 import { sitesWithStatus } from '@/app/lib/site-summary';
 import { accountView } from '@/app/lib/account-view';
 
@@ -22,7 +24,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const sessionId = cookieStore.get('pg_session')?.value ?? '';
   const email = (await getSession(sessionId, undefined, clientInfo(await headers()))) ?? '';
   const summary = await getAccountSummary(email);
-  const [mfa, required, withStatus, params, pks, sessions] = await Promise.all([
+  const [mfa, required, withStatus, params, pks, sessions, pw] = await Promise.all([
     getMfa(email),
     mfaRequired(email),
     // Connector add-ons belong to a site and only raise its capacity — they are not sites or licenses of their own here.
@@ -30,6 +32,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     searchParams,
     getPasskeys(email),
     countSessions(email).catch(() => 1), // SESSIONS-1
+    getPassword(email), // CLOUD-AUTH
   ]);
   const passkeys = (pks?.creds ?? []).map(viewOf);
   const view = accountView(withStatus, summary.licenses);
@@ -55,6 +58,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
       <div className="space-y-1 border-t border-white/[0.06] pt-4">
         <UnusedLicenses unused={view.unused} open={params.add === '1'} />
+        {/* CLOUD-AUTH */}
+        <PasswordCard initial={{ set: !!pw, set_at: pw?.set_at ?? null }} email={email} />
         {/* CLOUD-MFA */}
         <TwoStepCard initial={{ enabled: !!mfa?.totp, since: mfa?.created_at ?? null, recovery_left: mfa && (mfa.totp || passkeys.length) ? mfa.recovery.length : 0, required, passkeys: passkeys.length }}
           extra={<a id="add-licenses" href="/pricing" className="inline-flex min-h-[44px] items-center text-sm text-white/50 hover:text-white sm:min-h-0">+ Add licenses</a>} />

@@ -130,7 +130,7 @@ try {
   const ctx2 = await browser.newContext({ ...devices['iPhone 15'], userAgent: IPHONE_UA, ignoreHTTPSErrors: true });
   const p2 = await ctx2.newPage();
   await p2.goto(BASE + '/login?next=console'); await hydrated(p2);
-  check('one way to ask, also for a controller site switch: "Send sign-in link" (the mail has the link and the code)', ((await p2.locator('button[type=submit]').textContent()) ?? '').includes('sign-in link') && (await p2.locator('#signin-mode').count()) === 0);
+  check('one main button, also for a controller site switch: "Sign in" (an empty password mails the link and the code)', ((await p2.locator('button[type=submit]').textContent()) ?? '') === 'Sign in' && (await p2.locator('#signin-mode').count()) === 0);
   await ctx2.close();
 } catch (e) { check('script error: ' + (e?.message ?? e), false); }
 finally {

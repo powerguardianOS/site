@@ -48,9 +48,6 @@ const accKey = (email: string) => `passkeys:${email.toLowerCase()}`;
 const credKey = async (id: string) => `passkey:cred:${hex(await sha256(id))}`;
 const chKey = (c: string) => `webauthn:challenge:${c}`;
 export const bindHash = async (s: string) => hex(await sha256('pg webauthn bind|' + s));
-// B2: what a device that just used or made a passkey keeps, so its /login can offer the passkey for that address
-// without asking the server (app/lib/webauthn-client.ts hintOf computes the same in the browser).
-export const passkeyHint = async (email: string) => hex(await sha256('pg passkey hint|' + email.trim().toLowerCase()));
 
 export async function getPasskeys(email: string): Promise<PasskeyAccount | null> {
   const raw = await kvGet(accKey(email));

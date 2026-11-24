@@ -1,7 +1,7 @@
 export const runtime = 'edge';
 
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
-import { getSignInRequest } from '@/app/lib/signin-code';
+import { getSignInRequest, startedBeforeEpoch } from '@/app/lib/signin-code';
 
 // LOGIN-1: a sign-in link is opened with GET by more than the user: mail scanners, link previews, browser prefetch.
 // So reading a link (peekMagicToken, for the confirm page) never uses it up; only the confirm button (a same-origin
@@ -10,6 +10,7 @@ import { getSignInRequest } from '@/app/lib/signin-code';
 // still pending: the code used, or 5 wrong codes, kill the link too.
 
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+const LINK_TTL_MS = 15 * 60 * 1000;
 
 function randomHex(bytes: number): string {
   const arr = new Uint8Array(bytes);
@@ -19,7 +20,7 @@ function randomHex(bytes: number): string {
 
 export async function createMagicToken(email: string, req?: string): Promise<string> {
   const token = randomHex(16);
-  const expires = Date.now() + 15 * 60 * 1000;
+  const expires = Date.now() + LINK_TTL_MS;
   await kvPut(`magic:${token}`, JSON.stringify({ email, expires, ...(req ? { req } : {}) }), 20 * 60);
   return token;
 }
@@ -34,15 +35,17 @@ async function read(token: string): Promise<MagicLink | null> {
   try {
     const { email, expires, req } = JSON.parse(raw);
     if (typeof email !== 'string' || !(expires >= Date.now())) return null;
-    link = { email, ...(typeof req === 'string' ? { req } : {}) };
+    link = { email, ...(typeof req === 'string' ? { req } : {}), started: expires - LINK_TTL_MS } as MagicLink & { started: number };
   } catch {
     return null;
   }
+  // CLOUD-AUTH review: a link from before the account's last password change no longer works
+  if (await startedBeforeEpoch(link.email, (link as MagicLink & { started: number }).started)) return null;
   if (link.req) {
     const rec = await getSignInRequest(link.req);
     if (!rec || rec.state !== 'pending') return null;
   }
-  return link;
+  return { email: link.email, ...(link.req ? { req: link.req } : {}) };
 }
 
 // The link (email, pending sign-in), or null when it is unknown, used or expired. Does not use the link up.

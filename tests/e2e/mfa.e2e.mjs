@@ -26,7 +26,7 @@ async function signInByLink(page, email, n) {
   await page.goto(BASE + '/login');
   await hydrated(page);
   await page.fill('input[type=email]', email);
-  await page.getByRole('button', { name: 'Send sign-in link' }).tap();
+  await page.locator('#signin-submit').tap();
   await page.getByText('Check your inbox').waitFor();
   // LOGIN-2: the link opened in a new tab of the same browser signs in there; this tab follows by itself
   const tab = await page.context().newPage();
@@ -111,29 +111,25 @@ try {
   await signInByLink(page, OWNER, 2);
   check('the two-step page asks for the code', (await page.locator('h1').textContent()) === 'Two-step sign-in' && await page.locator('#mfa-code').isVisible());
   await page.screenshot({ path: SHOTS + 'mfa-verify.png' });
-  await page.getByText('Lost your phone? Use a recovery code').tap();
+  await page.locator('#mfa-other summary').tap(); // CLOUD-AUTH: Other methods → Recovery codes
+  await page.locator('#mfa-other a[data-method="recovery"]').tap();
   await page.locator('#mfa-recovery').fill(codes[0]);
   await page.locator('#mfa-recovery-submit').tap();
   await page.locator('#mfa-error').waitFor();
   check('an old recovery code (replaced) does not work', await page.locator('#mfa-error').isVisible());
-  await page.getByText('Lost your phone? Use a recovery code').tap();
-  await page.locator('#mfa-recovery').fill(fresh[0]);
+  await page.locator('#mfa-recovery').fill(fresh[0]); // the refusal kept the recovery form
   await page.locator('#mfa-recovery-submit').tap();
   await page.locator('#mfa-left').waitFor();
   check('a new recovery code signs in, 9 left', (await page.locator('#mfa-left').textContent()) === '9');
   await page.locator('#mfa-continue').tap();
   await page.waitForURL(/\/account$/);
 
-  console.log('\naccount card: turn off');
+  console.log('\naccount card: an account with sites keeps two-step on (CLOUD-AUTH review)');
   await hydrated(page, '#two-step-manage');
   await page.locator('#two-step-manage').tap();
-  await page.locator('#two-step-remove').tap();
-  check('turning off explains it comes back for accounts with sites', (await page.locator('#two-step').textContent()).includes('set it up again at your next sign-in'));
-  await page.locator('#two-step-code').fill(fresh[1]);
-  await page.locator('#two-step-go').tap();
-  await page.locator('#two-step-state', { hasText: 'Off' }).waitFor();
-  check('the card says Off', true);
-  await page.locator('#two-step').screenshot({ path: SHOTS + 'mfa-card-off-required.png' });
+  await page.locator('#two-step-required').waitFor();
+  check('no "Turn off" for an account that manages sites; it says why, inline', (await page.locator('#two-step-remove').count()) === 0 && (await page.locator('#two-step-required').textContent()).includes('stays on'));
+  await page.locator('#two-step').screenshot({ path: SHOTS + 'mfa-card-required.png' });
 
   console.log('\naccount without sites: straight in, optional setup from the card');
   const ctx2 = await browser.newContext(phone);

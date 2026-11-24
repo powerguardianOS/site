@@ -11,9 +11,9 @@ export const runtime = 'edge';
 // The account is always the session's; nothing in the body can name another one.
 import { ownerGuard } from '@/app/lib/owner';
 import { getSessionInfo, markSessionMfa } from '@/app/lib/session';
-import { codeAttemptsExceeded } from '@/app/lib/mfa';
+import { codeAttemptsExceeded, mfaRequired } from '@/app/lib/mfa';
 import {
-  getPasskeys, twoStep, passkeyHint, creationOptions, requestOptions, finishRegistration, removePasskey, confirmFresh, viewOf, MAX_PASSKEYS,
+  getPasskeys, twoStep, creationOptions, requestOptions, finishRegistration, removePasskey, confirmFresh, viewOf, MAX_PASSKEYS,
 } from '@/app/lib/passkeys';
 import { WebAuthnError } from '@/app/lib/webauthn';
 import { logAudit } from '@/app/lib/audit';
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       const ctx = activityCtx(request);
       await logAudit({ actor: who.email, role: 'owner', action: 'passkey.add', email: who.email, detail: r.passkey.name, ...ctx });
       await securityMail(who.email, 'passkey.add', { name: r.passkey.name, ...ctx });
-      return json({ ...r, hint: await passkeyHint(who.email) }); // B2: this device's /login offers it for this address
+      return json(r);
     } catch (e) {
       const code = e instanceof WebAuthnError ? e.code : 'error';
       return json({ error: code === 'cred_exists' ? 'exists' : 'invalid_passkey',
@@ -77,10 +77,13 @@ export async function POST(request: Request) {
     if (!target) return json({ error: 'not_found', message: 'That passkey is not on this account.' }, 404);
     const ok = await confirmFresh(who.email, who.sessionId, body);
     if (!ok.ok) return json({ error: ok.error, message: ok.message }, ok.status);
+    // CLOUD-AUTH review: the last second step of an account that manages sites cannot go (two-step stays on).
+    if (acc!.creds.length === 1 && !(await twoStep(who.email)).totp && await mfaRequired(who.email)) {
+      return json({ error: 'required', message: 'Your account manages sites, so two-step sign-in stays on. Add another passkey or the authenticator app first.' }, 409);
+    }
     await removePasskey(who.email, id);
     await logAudit({ actor: who.email, role: 'owner', action: 'passkey.remove', email: who.email, detail: `${target.name} · confirmed with ${ok.via}`, ...activityCtx(request) });
-    // B2: the last passkey gone → this device's /login stops offering one for this address
-    return json({ removed: true, left: (acc?.creds.length ?? 1) - 1, hint: await passkeyHint(who.email) });
+    return json({ removed: true, left: (acc?.creds.length ?? 1) - 1 });
   }
 
   return json({ error: 'unknown_action' }, 400);

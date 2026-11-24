@@ -3,12 +3,11 @@
 // PASSKEYS-1: passkeys on the account page.
 //   PasskeysCard  — the single place for passkeys (B2: no separate "add a passkey" banner): the quiet "Passkeys" line under Two-step sign-in; opens a list (name, added, last used, synced),
 //                   "Add a passkey", and Remove with a fresh confirmation (a passkey, or an authenticator/recovery code).
-// B2: adding a passkey here also tells this device's /login to offer it for this address (saveHint).
 // Everything happens inline (no modal, no toast). Changes tell the Two-step card through the 'pg:twostep' event.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   passkeySupported, creationFromJson, credentialJson, deviceLabel, cancelled, postJson,
-  saveHint, confirmWithPasskey,
+  confirmWithPasskey,
 } from '@/app/lib/webauthn-client';
 import StepUp from './StepUp';
 
@@ -41,7 +40,6 @@ async function addPasskey(): Promise<{ ok: true; codes: string[] } | { ok: false
   const r = await postJson('/api/account/passkeys', { action: 'register', credential: credentialJson(c), device: deviceLabel() });
   if (!r.ok) return { ok: false, message: String(r.data.message ?? 'The passkey could not be added. Try again.'), stepUp: r.data.error === 'step_up' };
   changed();
-  saveHint(r.data.hint);
   return { ok: true, codes: (r.data.recovery_codes as string[] | null) ?? [] };
 }
 
@@ -114,7 +112,6 @@ export default function PasskeysCard({ initial, totp, required }: { initial: Pas
     setBusy(false);
     if (!r.ok) { setError(String(r.data.message ?? 'Something went wrong. Try again.')); return; }
     setRemoving(null); setCode('');
-    if (r.data.left === 0) saveHint(r.data.hint, false);
     changed();
   };
 

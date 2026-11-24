@@ -128,6 +128,10 @@ export default function TwoStepCard({ initial, extra }: { initial: TwoStepStatus
       {status && !on && status.required && mode === 'idle' && (
         <p className="text-sm text-amber-200/90">Your account manages sites. You will be asked to set this up the next time you sign in, or do it now.</p>
       )}
+      {/* CLOUD-AUTH review: an account that manages sites keeps two-step on (no "Turn off") */}
+      {app && !pks && status?.required && mode === 'idle' && (
+        <p id="two-step-required" className="text-sm text-white/50">Your account manages sites, so two-step sign-in stays on. To change phones, add a passkey first, then remove the app.</p>
+      )}
       {on && status && status.recovery_left <= 3 && mode === 'idle' && (
         <p className="text-sm text-amber-200/90">Only {status.recovery_left} recovery {status.recovery_left === 1 ? 'code' : 'codes'} left. Make new ones.</p>
       )}
@@ -144,7 +148,7 @@ export default function TwoStepCard({ initial, extra }: { initial: TwoStepStatus
         <div className="flex flex-col sm:flex-row gap-2">
           <button id="two-step-new-codes" onClick={() => { setMode('recovery'); setError(''); }}
             className="min-h-[44px] px-4 py-2.5 rounded-lg border border-zinc-700 text-sm text-zinc-200 hover:border-zinc-500">New recovery codes</button>
-          {app && (
+          {app && (pks > 0 || !status?.required) && (
             <button id="two-step-remove" onClick={() => { setMode('remove'); setError(''); }}
               className="min-h-[44px] px-4 py-2.5 rounded-lg border border-zinc-700 text-sm text-zinc-400 hover:border-red-500/60 hover:text-red-300">{pks ? 'Remove authenticator app' : 'Turn off'}</button>
           )}
@@ -179,7 +183,7 @@ export default function TwoStepCard({ initial, extra }: { initial: TwoStepStatus
           <p className="text-sm text-white/70">
             {mode === 'remove'
               ? (pks ? 'Enter a code from your app (or a recovery code) to remove the app. Your passkeys keep two-step sign-in on.'
-                : status?.required ? 'Enter a code from your app (or a recovery code) to turn it off. Because your account manages sites, you will be asked to set it up again at your next sign-in.' : 'Enter a code from your app (or a recovery code) to turn it off.')
+                : 'Enter a code from your app (or a recovery code) to turn it off.')
               : app ? 'Enter a code from your app to make 10 new recovery codes. The old ones stop working.'
                 : 'Confirm with your passkey (or a recovery code) to make 10 new recovery codes. The old ones stop working.'}
           </p>

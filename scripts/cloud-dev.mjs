@@ -40,7 +40,7 @@ export async function startDev(opts = {}) {
   const tls = opts.https ? ['--experimental-https', '--experimental-https-key', opts.https.key, '--experimental-https-cert', opts.https.cert] : [];
   const next = spawn('npx', ['next', 'dev', '-H', H, '-p', String(SITE_PORT), ...tls], {
     env: { ...process.env, CLOUDFLARE_API_BASE: `http://${H}:${KV_PORT}`, BREVO_API_BASE: `http://${H}:${KV_PORT}`, CLOUDFLARE_KV_NAMESPACE_ID: 'ns', CLOUDFLARE_API_TOKEN: 't', KV_BACKEND: backend, D1_DATABASE_ID: 'db',
-      ADMIN_EMAIL: ADMIN, LEASE_PRIVATE_KEY: pkcs8, RELAY_MINT_SECRET: MINT, RELAY_BASE_URL: `http://${H}:${RELAY_PORT}`, NEXT_PUBLIC_BASE_URL: site, BREVO_API_KEY: 'x', NEXT_TELEMETRY_DISABLED: '1' },
+      ADMIN_EMAIL: ADMIN, LEASE_PRIVATE_KEY: pkcs8, RELAY_MINT_SECRET: MINT, RELAY_BASE_URL: `http://${H}:${RELAY_PORT}`, NEXT_PUBLIC_BASE_URL: site, BREVO_API_KEY: 'x', PASSWORD_PEPPER: 'local-dev-pepper-not-a-secret-0123456789', NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd: fileURLToPath(new URL('..', import.meta.url)), // repo root, from wherever it is imported
   });
   const log = { text: '' }; next.stdout.on('data', (d) => (log.text += d)); next.stderr.on('data', (d) => (log.text += d));

@@ -3,18 +3,34 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 
 const LOGO = '<svg width="28" height="32" viewBox="0 0 128 140" fill="none" aria-hidden="true"><path d="M64 8 L112 28 V72 C112 100 94 122 64 132 C34 122 16 100 16 72 V28 L64 8Z" stroke="#00C66F" stroke-width="10" stroke-linejoin="round"/><path d="M72 32 L48 72 H62 L52 108 L80 68 H66 L72 32Z" fill="#00C66F"/></svg>';
 
-export const CSS = `*{box-sizing:border-box}body{margin:0;background:#060a14;color:#fafafa;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+// CLOUD-AUTH: light and dark follow the device (prefers-color-scheme); colours are tokens, the brand green stays.
+export const CSS = `:root{--bg:#060a14;--fg:#fafafa;--muted:#a1a1aa;--dim:#71717a;--card:rgba(9,9,11,.7);--line:#27272a;--line2:#3f3f46;--field:#09090b;--accent:#00C66F;--on-accent:#04140b;--link:#00C66F;--err:#f87171;--hover:rgba(255,255,255,.04);color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--bg:#f5f6f8;--fg:#0b1220;--muted:#52525b;--dim:#71717a;--card:#fff;--line:#e4e4e7;--line2:#d4d4d8;--field:#fff;--link:#047a45;--err:#c81e1e;--hover:rgba(0,0,0,.035);color-scheme:light}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:400px;margin:0 auto;padding:72px 16px 48px}.mark{display:flex;justify-content:center;margin-bottom:16px}
 .mark span{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:16px;background:rgba(0,198,111,.1);border:1px solid rgba(0,198,111,.2)}
-h1{font-size:24px;font-weight:600;letter-spacing:-.01em;text-align:center;margin:0 0 8px}p{color:#a1a1aa;font-size:15px;line-height:1.5;text-align:center;margin:0 0 8px}
-b{color:#fafafa;font-weight:600}.card{margin-top:24px;border:1px solid #27272a;background:rgba(9,9,11,.7);border-radius:12px;padding:20px}
-button,.btn{display:block;width:100%;min-height:48px;padding:14px;border:0;border-radius:10px;background:#00C66F;color:#04140b;font-size:16px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer;font-family:inherit}
-button.secondary{background:transparent;color:#a1a1aa;border:1px solid #3f3f46;margin-top:12px}
-input{display:block;width:100%;min-height:48px;padding:12px 14px;margin:0 0 12px;background:#09090b;border:1px solid #27272a;border-radius:10px;color:#fafafa;font-size:16px;font-family:inherit}
-input:focus{outline:none;border-color:#00C66F}.code{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
-.err{color:#f87171;font-size:14px;text-align:left;margin:0 0 12px}summary::-webkit-details-marker{display:none}
-[hidden]{display:none!important}.or{display:flex;align-items:center;gap:12px;margin:20px 0 0;color:#71717a;font-size:13px}.or:before,.or:after{content:"";flex:1;border-top:1px solid #27272a}
-@media (hover:hover) and (pointer:fine){.phone-only{display:none}}.small{font-size:13px;color:#71717a}a{color:#00C66F}`;
+h1{font-size:24px;font-weight:600;letter-spacing:-.01em;text-align:center;margin:0 0 8px}p{color:var(--muted);font-size:15px;line-height:1.5;text-align:center;margin:0 0 8px}
+b{color:var(--fg);font-weight:600}.card{margin-top:24px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:20px}
+button,.btn{display:block;width:100%;min-height:48px;padding:14px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:16px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer;font-family:inherit}
+button.secondary{background:transparent;color:var(--muted);border:1px solid var(--line2);margin-top:12px}
+button.link{display:inline;width:auto;min-height:44px;padding:10px 4px;background:none;color:var(--link);font-weight:500;font-size:15px}
+input{display:block;width:100%;min-height:48px;padding:12px 14px;margin:0 0 12px;background:var(--field);border:1px solid var(--line);border-radius:10px;color:var(--fg);font-size:16px;font-family:inherit}
+input:focus{outline:none;border-color:var(--accent)}.code{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
+.lbl{display:block;text-align:left;margin:0 0 6px}.mono{font-family:ui-monospace,Menlo,monospace;color:var(--fg)}
+.otp{position:relative;margin:0 0 12px}.otp input{margin:0}.otp-boxes{display:none}
+.js .otp-boxes{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.js .otp-boxes span{display:flex;align-items:center;justify-content:center;height:56px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
+.js .otp.focus .otp-boxes span.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.js .otp input{position:absolute;inset:0;z-index:1;width:100%;height:100%;min-height:0;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;letter-spacing:0;font-size:16px;-webkit-text-fill-color:transparent}
+.js .otp input::selection{background:transparent}
+.err{color:var(--err);font-size:14px;text-align:left;margin:0 0 12px}summary::-webkit-details-marker{display:none}
+[hidden]{display:none!important}.or{display:flex;align-items:center;gap:12px;margin:20px 0 0;color:var(--dim);font-size:13px}.or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
+.alt{margin-top:16px;text-align:center}.alt form{margin:0}
+details.other{margin-top:4px;text-align:center}details.other>summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;list-style:none;color:var(--muted);font-size:15px}
+details.other[open]>summary{color:var(--fg)}.methods{list-style:none;margin:8px 0 0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left;overflow:hidden}
+.methods li+li{border-top:1px solid var(--line)}.methods a,.methods button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:56px;padding:12px 16px;margin:0;border:0;border-radius:0;background:none;color:var(--fg);font-size:15px;font-weight:500;text-align:left;text-decoration:none}
+.methods a:hover,.methods button:hover{background:var(--hover)}.methods small{color:var(--dim);font-size:13px;font-weight:400}
+@media (hover:hover) and (pointer:fine){.phone-only{display:none}}.small{font-size:13px;color:var(--dim)}a{color:var(--link)}a.quiet{color:var(--muted)}`;
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 

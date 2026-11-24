@@ -74,9 +74,9 @@ export async function GET(request: NextRequest) {
     const done = page(200, step ? 'Link confirmed' : "You're signed in",
       (step
         ? `<p id="signin-done">Enter your code in the tab where you started. You can close this page.</p>` +
-          `<p class="small" style="margin-top:20px"><a href="${STEP_PATH}" id="signin-code-here" style="color:#a1a1aa">Enter the code here instead</a></p>`
+          `<p class="small" style="margin-top:20px"><a href="${STEP_PATH}" id="signin-code-here" class="quiet">Enter the code here instead</a></p>`
         : `<p id="signin-done">You can close this page.</p>` +
-          `<p class="small" style="margin-top:20px"><a href="/account" id="signin-my-sites" style="color:#a1a1aa">Go to My sites</a></p>`) +
+          `<p class="small" style="margin-top:20px"><a href="/account" id="signin-my-sites" class="quiet">Go to My sites</a></p>`) +
       `<script>${NUDGE}</script>`,
       { 'Content-Security-Policy': CSP.replace("default-src 'none';", `default-src 'none'; script-src '${await scriptHash(NUDGE)}';`) });
     const out = new NextResponse(done.body, done);

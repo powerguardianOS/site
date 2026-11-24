@@ -1,12 +1,12 @@
 // PASSKEYS-1: passkeys (WebAuthn) for PowerGuardian Cloud. Fixed vectors, the verifier's refusals, and every flow through
 // the real route handlers: account page (add / remove with fresh confirmation), passwordless sign-in, the two-step page
-// (verify + setup for accounts with sites), the /login passkey hint (B2). Run: npx tsx tests/passkeys.test.mts
+// (verify + setup for accounts with sites), /login's visible "Use your passkey" (CLOUD-AUTH). Run: npx tsx tests/passkeys.test.mts
 import { kv, seed, lic, check, done, mails } from './harness.mts';
 import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { SoftAuthenticator, cbor, b64u as nb64u } from '../scripts/soft-authenticator.mjs';
 import { verifyRegistration, verifyAssertion, cborDecode, derToRaw, parseAuthData, WebAuthnError } from '../app/lib/webauthn.ts';
-import { getPasskeys, relyingParty, defaultName, passkeyHint } from '../app/lib/passkeys.ts';
+import { getPasskeys, relyingParty, defaultName } from '../app/lib/passkeys.ts';
 import { getMfa } from '../app/lib/mfa.ts';
 import { createSession, getSessionInfo } from '../app/lib/session.ts';
 import { createMagicToken, maskEmail } from '../app/lib/magic-link.ts';
@@ -217,8 +217,8 @@ const sid = cookieOf(r, 'pg_signin');
 check('the link goes to /login/mfa, no session yet', r.status === 303 && loc(r).pathname === '/login/mfa' && !cookieOf(r, 'pg_session'));
 let page = await stepGet(new Request(SITE + '/login/mfa', { headers: { cookie: 'pg_signin=' + sid } }));
 let html = await page.text();
-check('the page offers "Use a passkey" and a recovery code, no 6-digit field (no app)', html.includes('id="mfa-passkey"') && html.includes('Use a recovery code') && !html.includes('id="mfa-code"'));
-check('it loads only /mfa-passkey.js, CSP script-src \'self\'', html.includes('<script src="/mfa-passkey.js" defer></script>') && /script-src 'self'/.test(page.headers.get('content-security-policy') ?? ''));
+check('the page offers "Use your passkey" and a recovery code under Other methods, no 6-digit field (no app)', html.includes('id="mfa-passkey"') && html.includes('href="/login/mfa?m=recovery"') && !html.includes('id="mfa-code"'));
+check('it loads only its own scripts (/mfa-passkey.js, /login-step.js), CSP script-src \'self\'', html.includes('<script src="/mfa-passkey.js" defer></script>') && (html.match(/<script/g) ?? []).length === 2 && !/<script>/.test(html) && /script-src 'self'/.test(page.headers.get('content-security-policy') ?? ''));
 o = await j(await stepJson(sid, 'options'));
 check('step options list only this account\'s passkeys', o.status === 200 && o.publicKey.allowCredentials.length === 2);
 const malS = await createSession('mallory@mallory.test');
@@ -316,19 +316,12 @@ check('new recovery codes confirmed with a passkey (no app needed)', a.status ==
 a = await j(await mfaApi(acmeS, { action: 'remove', code: a.recovery_codes[0] }));
 check('"remove authenticator app" without an app → refused (409)', a.status === 409);
 
-console.log('\n/login hint (B2): the device keeps a hash, the server never says whether an address has a passkey');
-const hintAcme = await passkeyHint('acme@acme.test');
-check('the hint is a sha256 (64 hex), not the address', /^[0-9a-f]{64}$/.test(hintAcme) && !hintAcme.includes('acme') && hintAcme === await passkeyHint(' ACME@acme.test '));
+console.log('\n/login "Use your passkey" (CLOUD-AUTH): any account\'s passkey, nothing about the account in the answer');
 clearLimits();
-let hs = await signinOptions();
-let hr = await j(await pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential: await acmeKey.get(hs.publicKey), expect: await passkeyHint('someone@else.test') }), headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_pk=' + hs.bind } })));
-check('a passkey of another account than the typed address → refused, no session', hr.status === 401 && !hr.next);
-check('B2: …and nothing about it in the passkey account\'s activity or audit (the person picked it themselves)', !(await listActivity('acme@acme.test')).some((e) => e.action === 'signin.passkey_refused' && e.detail === 'other_account')
-  && !audits().some((e) => e.action === 'signin.passkey_refused' && e.detail === 'other_account'));
-hs = await signinOptions();
-const hres = await pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential: await acmeKey.get(hs.publicKey), expect: hintAcme }), headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_pk=' + hs.bind } }));
-hr = await j(hres);
-check('the typed address\'s own passkey → signed in, the answer carries that account\'s hint only', hr.status === 200 && hr.hint === hintAcme && !JSON.stringify(hr).includes('acme@acme.test') && !!cookieOf(hres, 'pg_session'));
+const hs = await signinOptions();
+const hres = await pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential: await acmeKey.get(hs.publicKey) }), headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_pk=' + hs.bind } }));
+const hr = await j(hres);
+check('the passkey signs in; the answer is only where to go (no address, no device hint)', hr.status === 200 && typeof hr.next === 'string' && hr.hint === undefined && !JSON.stringify(hr).includes('acme@acme.test') && !!cookieOf(hres, 'pg_session'));
 const acmeAct = await listActivity('acme@acme.test');
 check('SESSIONS-1 activity: "Signed in · Passkey" and "Passkey added"', acmeAct.some((e) => e.action === 'auth.signin' && e.detail === 'Passkey') && acmeAct.some((e) => activityRow(e).title === 'Passkey added'));
 check('SESSIONS-1 session list: the passkey session says "Passkey"', (await listSessions('acme@acme.test')).some((x) => methodText(x) === 'Passkey'));

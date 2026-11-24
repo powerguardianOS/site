@@ -20,6 +20,21 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Deploy: environment variables for CLOUD-AUTH (passwords)
+
+Password sign-in needs its own secret in the Cloudflare Pages project (Settings → Variables and Secrets, as an encrypted
+secret, for Production):
+
+| Variable | Needed | What |
+|---|---|---|
+| `PASSWORD_PEPPER` | yes | Random string of at least 32 characters, e.g. the output of `openssl rand -base64 48`. Used as the HMAC key over every password before PBKDF2; never stored in KV, never logged. |
+| `PASSWORD_PEPPER_PREVIOUS` | only when rotating | The old `PASSWORD_PEPPER` while a new one is rolled in. Hashes made with it still verify and are re-hashed with the new pepper at their next sign-in. Remove it once nobody depends on it (an old hash then fails closed and that person uses the email link). |
+
+Without `PASSWORD_PEPPER` password sign-in and setting a password fail closed: a server log line (`[password] password
+sign-in is off: …`) and a 503 ("not available right now, leave the password empty to get a sign-in link"). The email link,
+passkeys and two-step keep working. Local test stacks set a fixed, non-secret test value (`scripts/cloud-dev.mjs`,
+`tests/harness.mts`).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
