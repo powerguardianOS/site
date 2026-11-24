@@ -1,8 +1,8 @@
-// SSO-UI: the "Sign in to <site>" page of PowerGuardian Cloud (app/sso/authorize) on an iPhone (WebKit).
+// SSO-UI: the "Continue to <site>" page (PG SSO) of PowerGuardian Cloud (app/sso/authorize) on an iPhone (WebKit).
 //   cd tests/e2e && npm install && PATH=~/.nvm/versions/node/v24.11.1/bin:$PATH node sso.e2e.mjs
 // Cloudflare Email Obfuscation is emulated: an HTML page WITHOUT Cache-Control: no-transform gets the owner's address
 // rewritten to "[email protected]" wherever it sits whole in a text node, like the live zone does. The page must show the address as plain text, name
-// the site (never a host name) and show where the browser goes back to: the site's console host, or the LAN address.
+// the site (never a host name), and on the LAN show the address the flow came from.
 // SSO_SHOTS=<dir> and SHOT_TAG=<before|after> choose where the screenshots go.
 import { webkit, devices } from 'playwright';
 import { mkdirSync } from 'node:fs';
@@ -72,24 +72,22 @@ try {
   console.log('\nthe sign-in page, LAN flow (https://192.168.10.200)');
   await page.goto(`${BASE}/sso/authorize?` + new URLSearchParams({ controller: CTRL, nonce: NONCE, return: LAN_RET }));
   check('Cache-Control says no-transform (Cloudflare leaves the address alone)', /no-transform/.test(headersOf.get('/sso/authorize') ?? ''), headersOf.get('/sso/authorize'));
-  check('title: "Sign in to Acer"', (await page.locator('h1').textContent()) === 'Sign in to Acer');
+  check('title: "Continue to Acer"', (await page.locator('h1').textContent()) === 'Continue to Acer');
   check('the account line shows the address as plain text, no link', (await page.locator('#sso-account').textContent().catch(() => '')) === OWNER && (await page.locator('#sso-account a').count()) === 0);
   check('nowhere "[email protected]"', !(await page.locator('body').innerText()).includes('[email'));
   check('the logo sits in its green square', await page.locator('.mark svg').isVisible().catch(() => false));
-  check('destination: "Returns to Acer\'s controller", the LAN address under it in mono', (await page.locator('#sso-dest').textContent().catch(() => '')).startsWith("Returns to Acer's controller") && (await page.locator('#sso-host').textContent().catch(() => '')) === '192.168.10.200'
-    && /mono|Menlo/i.test(await page.locator('#sso-host').evaluate((el) => getComputedStyle(el).fontFamily).catch(() => '')));
-  check('the host is not bold inside a sentence', (await page.locator('b #sso-host, #sso-host b').count()) === 0 && (await page.locator('#sso-host').evaluate((el) => el.tagName).catch(() => '')) !== 'B');
-  const cont = page.locator('#sso-continue'), cancel = page.locator('#sso-cancel'), local = page.locator('#sso-local');
+  check('on the LAN: "Acer · 192.168.10.200" small under the card', (await page.locator('#sso-host').textContent().catch(() => '')) === 'Acer · 192.168.10.200');
+  check('the account row: initial in a circle next to the address', (await page.locator('.acct .avatar').textContent().catch(() => '')) === OWNER.charAt(0).toUpperCase());
+  const cont = page.locator('#sso-continue'), cancel = page.locator('#sso-cancel');
   check('Continue: full-width green button, 44px or more', (await box(cont)).height >= 44 && (await box(cont)).width >= 280 && (await cont.evaluate((el) => getComputedStyle(el).backgroundColor)) === 'rgb(0, 198, 111)');
-  check('Cancel: a secondary button, 44px, no browser underline', (await box(cancel)).height >= 44 && (await underline(cancel).catch(() => 'x')) === 'none');
-  check('"Sign in on the controller instead": small, muted, 44px tap target, no underline', (await box(local)).height >= 44 && (await underline(local).catch(() => 'x')) === 'none' && await local.getAttribute('href', { timeout: 3000 }).catch(() => '') === 'https://192.168.10.200/?sso=cancel');
+  check('Cancel: quiet, 44px tap target, no underline, back to the controller\'s own sign-in', (await box(cancel)).height >= 44 && (await underline(cancel).catch(() => 'x')) === 'none' && await cancel.getAttribute('href', { timeout: 3000 }).catch(() => '') === 'https://192.168.10.200/?sso=cancel');
   check('no sideways scrolling', await noSideScroll(page));
   await page.screenshot({ path: SHOTS + `sso-lan-${TAG}.png`, fullPage: true });
 
   console.log('\nthe sign-in page, through the relay (the site\'s own console host)');
   await page.goto(`${BASE}/sso/authorize?` + new URLSearchParams({ controller: CTRL, nonce: NONCE, return: CONSOLE_RET }));
-  check('destination: "Returns to Acer\'s console", the console host under it', (await page.locator('#sso-dest').textContent().catch(() => '')).startsWith("Returns to Acer's console") && (await page.locator('#sso-host').textContent().catch(() => '')) === CONSOLE_HOST);
-  check('no sideways scrolling with the long host', await noSideScroll(page));
+  check('through the relay the random console host is not shown', !(await page.locator('body').innerText()).includes(CONSOLE_HOST) && (await page.locator('#sso-host').count()) === 0);
+  check('no sideways scrolling', await noSideScroll(page));
   await page.screenshot({ path: SHOTS + `sso-console-${TAG}.png`, fullPage: true });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.screenshot({ path: SHOTS + `sso-console-${TAG}-light.png`, fullPage: true });

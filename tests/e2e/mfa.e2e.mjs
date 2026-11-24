@@ -82,7 +82,7 @@ try {
   let landed = '';
   await page.route('https://192.168.10.235/**', (route) => { landed = route.request().url(); route.fulfill({ status: 200, contentType: 'text/html', body: '<p>controller</p>' }); });
   await page.goto(`${BASE}/sso/authorize?` + new URLSearchParams({ controller: CTRL, nonce: NONCE, return: RET }));
-  check('authorize page: "Sign in to Acer"', (await page.locator('h1').textContent()).includes('Sign in to Acer'));
+  check('authorize page: "Continue to Acer"', (await page.locator('h1').textContent()).includes('Continue to Acer'));
   const ssoResp = page.waitForResponse((r) => r.url().endsWith('/sso/authorize') && r.request().method() === 'POST').catch(() => null);
   await page.locator('#sso-continue').tap();
   const sr = await ssoResp;

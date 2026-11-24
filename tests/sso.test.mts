@@ -68,27 +68,27 @@ let r = await get(q({}));
 check('not signed in → login first, request remembered in a short cookie', r.status === 303 && r.headers.get('location') === '/login?next=sso' && (r.headers.get('set-cookie') ?? '').includes('pg_sso_next=') && (r.headers.get('set-cookie') ?? '').includes('HttpOnly'));
 r = await get(q({}), roy);
 const html = await r.text();
-check('owner sees "Sign in to Acer" with the address it goes back to', r.status === 200 && html.includes('Sign in to Acer') && html.includes('192.168.10.235') && html.includes('roy@x.nl'));
+check('owner sees "Continue to Acer" with the address it goes back to', r.status === 200 && html.includes('<h1>Continue to Acer</h1>') && html.includes('192.168.10.235') && html.includes('roy@x.nl'));
 // SSO-UI: the page Roy saw with "[email protected]" and a bold relay host in a sentence
 check('Cache-Control: no-store, no-transform (Cloudflare Email Obfuscation leaves the address alone)', /\bno-store\b/.test(r.headers.get('cache-control') ?? '') && /\bno-transform\b/.test(r.headers.get('cache-control') ?? ''), r.headers.get('cache-control') ?? '');
-check('the account line is the plain address', html.includes('<p id="sso-account">roy@x.nl</p>'));
+check('the account line is the plain address', html.includes('<span id="sso-account">roy@x.nl</span>') && html.includes('<span class="avatar" aria-hidden="true">R</span>'));
 check('the logo in its square, the page in the PG sign-in style (tokens, light and dark)', html.includes('class="mark"') && html.includes('prefers-color-scheme:light'));
-check('destination: "Returns to Acer\'s controller", the LAN address in its own line, not bold in a sentence', html.includes('id="sso-dest">Returns to Acer&#39;s controller</div>') && html.includes('<div class="dest-h" id="sso-host">192.168.10.235</div>') && !/<b[^>]*>[^<]*192\.168/.test(html), html.match(/<div class="dest.*?<\/div><\/div><\/div>/)?.[0]);
-check('Continue (form POST), Cancel as a secondary button, "Sign in on the controller instead" back to the controller', html.includes('<button type="submit" id="sso-continue">Continue</button>') && html.includes('<a class="btn secondary" id="sso-cancel" href="/account">Cancel</a>') && html.includes('href="https://192.168.10.235/?sso=cancel" class="quiet" id="sso-local"'));
+check('on the LAN the address it came from, small under the card ("Acer · 192.168.10.235"), not bold in a sentence', html.includes('<p class="small" id="sso-host">Acer · 192.168.10.235</p>') && !/<b[^>]*>[^<]*192\.168/.test(html));
+check('one Continue (form POST); Cancel goes back to the controller\'s own sign-in', html.includes('<button type="submit" id="sso-continue">Continue</button>') && html.includes('href="https://192.168.10.235/?sso=cancel" class="quiet" id="sso-cancel">Cancel</a>') && !html.includes('sso-local'));
 check('CSP: the Continue form may go only here and to that controller (its POST redirects there)', (r.headers.get('content-security-policy') ?? '').includes("form-action 'self' https://192.168.10.235;") && (r.headers.get('content-security-policy') ?? '').includes("frame-ancestors 'none'"), r.headers.get('content-security-policy') ?? '');
 {
   const { siteLabel } = await import('../app/lib/relay-mint.ts');
   const consoleHost = `${await siteLabel('site-roy')}-console.powerguardian.cloud`;
   const rc = await get(q({ return: `https://${consoleHost}/api/auth/sso/callback` }), roy);
   const hc = await rc.text();
-  check('through the relay: "Returns to Acer\'s console" with the console host under it', hc.includes('Returns to Acer&#39;s console') && hc.includes(`id="sso-host">${consoleHost}</div>`));
+  check('through the relay: "Continue to Acer", the random console host is not shown', hc.includes('<h1>Continue to Acer</h1>') && !hc.includes(consoleHost.split('.')[0] + '<') && !hc.includes('id="sso-host"'));
   const { seed: reseed } = await import('./harness.mts');
   reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: 'Hans' }));
   const hn = await (await get(q({}), roy)).text();
-  check('a site name ending in s: "Hans\' controller"; the title is the site name, never a host', hn.includes('Returns to Hans&#39; controller') && hn.includes('<h1>Sign in to Hans</h1>'));
+  check('the title is the site name, never a host', hn.includes('<h1>Continue to Hans</h1>') && hn.includes('Hans · 192.168.10.235'));
   reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: '' }));
   const hx = await (await get(q({}), roy)).text();
-  check('a site without a name: "your site", never the host name', hx.includes('<h1>Sign in to your site</h1>') && hx.includes('Returns to your site&#39;s controller'));
+  check('a site without a name: "your site", never the host name', hx.includes('<h1>Continue to your site</h1>'));
   reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: 'Acer' }));
 }
 r = await get(q({}), eve);

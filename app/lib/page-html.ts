@@ -32,8 +32,7 @@ details.other[open]>summary{color:var(--fg)}.methods{list-style:none;margin:8px 
 .methods a:hover,.methods button:hover{background:var(--hover)}.methods small{color:var(--dim);font-size:13px;font-weight:400}
 @media (hover:hover) and (pointer:fine){.phone-only{display:none}}.small{font-size:13px;color:var(--dim)}a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
 a.quiet{display:inline-flex;align-items:center;min-height:44px;color:var(--muted)}a.quiet:hover{color:var(--fg);text-decoration:none}
-.dest{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:0 0 20px}.dest svg{flex:none;margin-top:2px;color:var(--dim)}
-.dest-t{color:var(--fg);font-size:15px;font-weight:500;line-height:1.4}.dest-h{margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--dim);overflow-wrap:anywhere}`;
+.acct{display:flex;align-items:center;gap:12px;min-height:48px;margin:0 0 16px;text-align:left;font-size:15px;color:var(--fg);overflow-wrap:anywhere}.avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:rgba(0,198,111,.14);color:var(--accent);font-weight:600;font-size:17px}`;
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 

@@ -132,11 +132,11 @@ console.log('\none controller id on two sites of the account (a copy, or the loc
   const at = await decode(rt.headers.get('location') ?? '');
   check('the console host the flow returns to decides which of them the statement names', silent(rt, RET_TWIN) && at?.site_id === 'site-twin', `${rt.status} ${JSON.stringify(at)}`);
   const ra = await authorize({ session: roy });
-  check('(control) Acer\'s console host still gets Acer', await continuePage(ra) && (await ra.clone().text()).includes('Sign in to Acer'));
+  check('(control) Acer\'s console host still gets Acer', await continuePage(ra) && (await ra.clone().text()).includes('Continue to Acer'));
   const { put } = await import('./harness.mts');
   put('sitestatus:site-twin', { site_name: 'Twin', devices: [], received_at: Date.now() - 30_000, lan: ['192.168.10.77'] });
   const rl = await authorize({ session: roy, ret: 'https://192.168.10.77/api/auth/sso/callback' });
-  check('on the LAN the site that reported that address decides', await continuePage(rl) && (await rl.clone().text()).includes('Sign in to Twin'));
+  check('on the LAN the site that reported that address decides', await continuePage(rl) && (await rl.clone().text()).includes('Continue to Twin'));
 }
 
 console.log('\nsilent on the LAN only to an address the site itself reported');

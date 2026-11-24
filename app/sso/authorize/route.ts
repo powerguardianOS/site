@@ -12,7 +12,6 @@ import { intentCookieName, consumeConsoleIntent, clearConsoleIntent } from '@/ap
 const NEXT_COOKIE = 'pg_sso_next';
 const ssoIsLan = (origin: string) => !/-console\.powerguardian\.cloud$/.test(new URL(origin).hostname);
 // "Returns to": an arrow back into a box
-const RETURN_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l4-4-4-4"/><path d="M14 12H4"/></svg>';
 
 function cookie(request: Request, name: string): string {
   const raw = request.headers.get('cookie') ?? '';
@@ -103,23 +102,22 @@ export async function GET(request: Request) {
     }
   }
 
-  // SSO-UI: the site by its name (never a host name), the account as plain text, and where the browser goes back to:
-  // calm, but always visible (the anti-phishing part of this page): the site's console host, or the LAN address.
+  // SSO-UI: PG SSO, like any "continue with your account" page: the site by its name (never a host name), the account
+  // as one row, one button. The console host is not shown: this page only ever returns to the site's own console origin
+  // or an address the site reported (ssoSiteFor), so a random-looking host name tells the owner nothing. On the LAN the
+  // address the flow came from is shown, small, because that one the owner recognises.
   const name = site.site_name || 'your site';
-  const whose = /s$/i.test(name) ? `${name}'` : `${name}'s`;
-  const host = new URL(req.origin).host;
-  const page = ssoHtml(200, `Sign in to ${name}`,
-    `<p id="sso-account">${esc(email)}</p>` +
+  const lan = ssoIsLan(req.origin) ? new URL(req.origin).host : '';
+  const page = ssoHtml(200, `Continue to ${name}`,
+    `<p>with your PowerGuardian account</p>` +
     `<div class="card">` +
-    `<div class="dest">${RETURN_ICON}<div><div class="dest-t" id="sso-dest">Returns to ${esc(whose)} ${ssoIsLan(req.origin) ? 'controller' : 'console'}</div>` +
-    `<div class="dest-h" id="sso-host">${esc(host)}</div></div></div>` +
+    `<div class="acct"><span class="avatar" aria-hidden="true">${esc(email.charAt(0).toUpperCase())}</span><span id="sso-account">${esc(email)}</span></div>` +
     `<form method="post" action="/sso/authorize">` +
     `<input type="hidden" name="controller" value="${esc(req.controller)}"><input type="hidden" name="nonce" value="${esc(req.nonce)}"><input type="hidden" name="return" value="${esc(req.ret)}">` +
     `<button type="submit" id="sso-continue">Continue</button></form>` +
-    `<a class="btn secondary" id="sso-cancel" href="/account">Cancel</a>` +
     `</div>` +
-    `<p class="small alt">Only continue if you just chose to sign in with PowerGuardian Cloud on ${esc(name)}.</p>` +
-    `<p class="small">${backLink(req.origin, 'cancel', 'Sign in on the controller instead', 'sso-local')}</p>`,
+    `<p class="alt">${backLink(req.origin, 'cancel', 'Cancel', 'sso-cancel')}</p>` +
+    (lan ? `<p class="small" id="sso-host">${esc(name)} · ${esc(lan)}</p>` : ''),
     req.origin);
   if (clear['Set-Cookie']) page.headers.append('Set-Cookie', clear['Set-Cookie']);
   return page;
