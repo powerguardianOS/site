@@ -24,8 +24,8 @@ function cookie(request: Request, name: string): string {
 }
 
 const expired = () => ssoHtml(410, 'This link has expired',
-  '<p style="color:#9aa4b2">Open the site again from the site switcher of your controller, or from your account.</p>' +
-  '<p><a href="/account" style="color:#00c66f">Go to my account</a></p>');
+  '<p>Open the site again from the site switcher of your controller, or from your account.</p>' +
+  '<div class="card"><a class="btn" href="/account">Go to my account</a></div>');
 
 export async function GET(request: Request) {
   const t = new URL(request.url).searchParams.get('t') ?? '';
@@ -47,13 +47,13 @@ export async function GET(request: Request) {
   const email = who.email.toLowerCase();
   if (email !== ticket.email) {
     return ssoHtml(403, 'This link is for another account',
-      `<p style="color:#9aa4b2">You are signed in to PowerGuardian Cloud as <b>${esc(email)}</b>. This site was opened for another account.</p>` +
-      '<p><a href="/account" style="color:#00c66f">Go to my account</a></p>');
+      `<p>You are signed in to PowerGuardian Cloud as <b>${esc(email)}</b>. This site was opened for another account.</p>` +
+      '<div class="card"><a class="btn" href="/account">Go to my account</a></div>');
   }
   // still this account's site (it may have moved since the ticket was made)
   const site = (await getLicensesByEmail(email)).find((l) => l.id === ticket.site_id && l.plan !== 'addon_connector');
   if (!site) {
-    return ssoHtml(403, 'No access to this site', '<p style="color:#9aa4b2">This site is no longer on your account.</p><p><a href="/account" style="color:#00c66f">Go to my account</a></p>');
+    return ssoHtml(403, 'No access to this site', '<p>This site is no longer on your account.</p><div class="card"><a class="btn" href="/account">Go to my account</a></div>');
   }
   await burnSwitchTicket(t);
   if (ticket.lan) {
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
   }
   const m = await mintConsoleURL(site.id, email);
   if ('error' in m) {
-    return ssoHtml(502, 'The site could not be opened', '<p style="color:#9aa4b2">PowerGuardian Cloud could not reach it right now. Try again from your controller.</p>');
+    return ssoHtml(502, 'The site could not be opened', '<p>PowerGuardian Cloud could not reach it right now. Try again from your controller.</p>');
   }
   const intent = await mintConsoleIntent(site.id, sid).catch(() => null);
   await logConsoleAccess(email, site.id, 'switcher', email, { site: siteName(site, null), ...activityCtx(request) }); // SESSIONS-1

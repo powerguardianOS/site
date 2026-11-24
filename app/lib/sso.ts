@@ -8,6 +8,9 @@ import { signWithLeaseKey } from '@/app/lib/lease';
 import { getLicensesByEmail, type LicenseRecord } from '@/app/lib/license-db';
 import { siteLabel } from '@/app/lib/relay-mint';
 import { getSiteStatus } from '@/app/lib/site-status';
+import { page, CSP, esc } from '@/app/lib/page-html';
+
+export { esc };
 
 export const SSO_PREFIX = 'pgsso1.';
 export const SSO_CALLBACK_PATH = '/api/auth/sso/callback';
@@ -116,16 +119,11 @@ export function buildAssertion(email: string, site: LicenseRecord, req: SSOReque
   };
 }
 
-export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-
-export function ssoHtml(status: number, title: string, body: string): Response {
-  return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>${esc(title)} · PowerGuardian</title>` +
-    `<body style="margin:0;background:#0b0f17;color:#e6edf3;font-family:system-ui,-apple-system,sans-serif">` +
-    `<main style="max-width:440px;margin:0 auto;padding:48px 20px"><h1 style="font-size:22px;margin:0 0 16px">${esc(title)}</h1>${body}</main></body></html>`,
-    // Referrer-Policy same-origin, NOT no-referrer: with no-referrer browsers send "Origin: null" on the Continue form
-    // POST, and the POST needs the real Origin to prove it came from this page.
-    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } },
-  );
+// The SSO and console pages: the PG Cloud sign-in page style (logo in its green square, centred, light and dark), and
+// Cache-Control: no-transform (app/lib/page-html.ts) so Cloudflare never rewrites the account's e-mail address.
+// formTo: the controller origin the Continue form may end up at. Its POST answers with a redirect there, and CSP
+// form-action also covers that redirect, so exactly that origin is allowed next to this site.
+export function ssoHtml(status: number, title: string, body: string, formTo?: string): Response {
+  const csp = formTo ? CSP.replace("form-action 'self'", `form-action 'self' ${formTo}`) : CSP;
+  return page(status, title, body, { 'Content-Security-Policy': csp });
 }

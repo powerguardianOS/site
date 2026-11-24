@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/app/lib/session';
 import AdminNav from './AdminNav';
+import PlainEmail from '@/app/components/PlainEmail';
 
 // Stopgap until CF-1 (Cloudflare Access + Google SSO) is deployed — this
 // route was previously reachable by anyone, with no auth check at all,
@@ -28,12 +29,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-white">PG Cloud admin</span>
           </div>
-          <span className="max-w-[55%] truncate text-xs text-zinc-500 md:hidden">{email}</span>
+          <span className="max-w-[55%] truncate text-xs text-zinc-500 md:hidden"><PlainEmail email={email} /></span>
         </div>
         <AdminNav />
         <div className="mt-6 hidden border-t border-zinc-800 px-2 pt-4 text-xs text-zinc-500 md:block">
           Signed in as<br />
-          <span className="break-all text-zinc-300">{email}</span>
+          <span className="break-all text-zinc-300"><PlainEmail email={email} /></span>
         </div>
       </aside>
       <div className="min-w-0 flex-1">{children}</div>

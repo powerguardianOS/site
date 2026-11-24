@@ -4,6 +4,7 @@ import { licenseRows, licenseCounts, nowMs } from '../model';
 import type { LicenseRow } from '../model';
 import { BTN_PRIMARY, CARD, Chips, PageHeader, PlanTag, Status, customerHref } from '../ui';
 import { RevokeButton } from './RevokeButton';
+import PlainEmail from '@/app/components/PlainEmail';
 
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -50,7 +51,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: { s
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-2"><span className="truncate text-[15px] font-semibold text-white">{r.site}</span><PlanTag plan={r.plan} /></p>
-                    <Link href={customerHref(r.email)} className="-my-2 block truncate py-2 text-sm text-zinc-400 underline-offset-2 hover:underline">{r.email}</Link>
+                    <Link href={customerHref(r.email)} className="-my-2 block truncate py-2 text-sm text-zinc-400 underline-offset-2 hover:underline"><PlainEmail email={r.email} /></Link>
                   </div>
                   <Status tone={r.status.tone} className="shrink-0 pt-0.5 text-sm">{r.status.label}</Status>
                 </div>
@@ -86,7 +87,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: { s
                   <tr key={r.id} className="hover:bg-zinc-900/40">
                     <td className="max-w-[280px] px-4 py-3">
                       <p className="flex items-center gap-2"><span className="truncate font-medium text-white">{r.site}</span><PlanTag plan={r.plan} /></p>
-                      <Link href={customerHref(r.email)} className="block truncate text-xs text-zinc-400 hover:text-[#00C66F]">{r.email}</Link>
+                      <Link href={customerHref(r.email)} className="block truncate text-xs text-zinc-400 hover:text-[#00C66F]"><PlainEmail email={r.email} /></Link>
                       <Founder r={r} />
                     </td>
                     <td className="whitespace-nowrap px-4 py-3"><Status tone={r.status.tone}>{r.status.label}</Status><p className="text-xs text-zinc-500">{r.term}</p></td>

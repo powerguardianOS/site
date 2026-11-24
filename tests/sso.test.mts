@@ -69,6 +69,30 @@ check('not signed in → login first, request remembered in a short cookie', r.s
 r = await get(q({}), roy);
 const html = await r.text();
 check('owner sees "Sign in to Acer" with the address it goes back to', r.status === 200 && html.includes('Sign in to Acer') && html.includes('192.168.10.235') && html.includes('roy@x.nl'));
+// SSO-UI: the page Roy saw with "[email protected]" and a bold relay host in a sentence
+check('Cache-Control: no-store, no-transform (Cloudflare Email Obfuscation leaves the address alone)', /\bno-store\b/.test(r.headers.get('cache-control') ?? '') && /\bno-transform\b/.test(r.headers.get('cache-control') ?? ''), r.headers.get('cache-control') ?? '');
+check('the account line is the plain address', html.includes('<p id="sso-account">roy@x.nl</p>'));
+check('the logo in its square, the page in the PG sign-in style (tokens, light and dark)', html.includes('class="mark"') && html.includes('prefers-color-scheme:light'));
+check('destination: "Returns to Acer\'s controller", the LAN address in its own line, not bold in a sentence', html.includes('id="sso-dest">Returns to Acer&#39;s controller</div>') && html.includes('<div class="dest-h" id="sso-host">192.168.10.235</div>') && !/<b[^>]*>[^<]*192\.168/.test(html), html.match(/<div class="dest.*?<\/div><\/div><\/div>/)?.[0]);
+check('Continue (form POST), Cancel as a secondary button, "Sign in on the controller instead" back to the controller', html.includes('<button type="submit" id="sso-continue">Continue</button>') && html.includes('<a class="btn secondary" id="sso-cancel" href="/account">Cancel</a>') && html.includes('href="https://192.168.10.235/?sso=cancel" class="quiet" id="sso-local"'));
+check('CSP: the Continue form may go only here and to that controller (its POST redirects there)', (r.headers.get('content-security-policy') ?? '').includes("form-action 'self' https://192.168.10.235;") && (r.headers.get('content-security-policy') ?? '').includes("frame-ancestors 'none'"), r.headers.get('content-security-policy') ?? '');
+{
+  const { siteLabel } = await import('../app/lib/relay-mint.ts');
+  const consoleHost = `${await siteLabel('site-roy')}-console.powerguardian.cloud`;
+  const rc = await get(q({ return: `https://${consoleHost}/api/auth/sso/callback` }), roy);
+  const hc = await rc.text();
+  check('through the relay: "Returns to Acer\'s console" with the console host under it', hc.includes('Returns to Acer&#39;s console') && hc.includes(`id="sso-host">${consoleHost}</div>`));
+  const { seed: reseed } = await import('./harness.mts');
+  reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: 'Hans' }));
+  const hn = await (await get(q({}), roy)).text();
+  check('a site name ending in s: "Hans\' controller"; the title is the site name, never a host', hn.includes('Returns to Hans&#39; controller') && hn.includes('<h1>Sign in to Hans</h1>'));
+  reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: '' }));
+  const hx = await (await get(q({}), roy)).text();
+  check('a site without a name: "your site", never the host name', hx.includes('<h1>Sign in to your site</h1>') && hx.includes('Returns to your site&#39;s controller'));
+  reseed(lic('site-roy', 'roy@x.nl', { plan: 'founder', claimed_by: CTRL_A, site_name: 'Acer' }));
+}
+r = await get(q({}), eve);
+check('the no-access page also says no-transform (it shows the address too)', /no-transform/.test(r.headers.get('cache-control') ?? ''));
 r = await get(q({}), eve);
 check('an account that does not own this controller gets a readable no-access page', r.status === 403 && (await r.text()).includes('No access to this controller'));
 r = await get(q({ return: 'https://evil.example/api/auth/sso/callback' }), roy);

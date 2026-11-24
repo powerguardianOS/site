@@ -28,9 +28,9 @@ function cookie(request: Request, name: string): string {
   return '';
 }
 
-const back = '<p><a href="/account" style="color:#00c66f">Go to my account</a></p>';
+const back = '<div class="card"><a class="btn" href="/account">Go to my account</a></div>';
 const notOnAccount = () => ssoHtml(404, 'This site is not on your account',
-  '<p style="color:#9aa4b2">Open your sites from your PowerGuardian Cloud account.</p>' + back);
+  '<p>Open your sites from your PowerGuardian Cloud account.</p>' + back);
 
 export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
   let limited = true;
   try { limited = await rateLimited(`reopen:email:${email}`, REOPEN_PER_10_MIN, 600, true); } catch { limited = true; }
   if (limited) {
-    const r = ssoHtml(429, 'Too many attempts', '<p style="color:#9aa4b2">Wait a few minutes and open the site again.</p>' + back);
+    const r = ssoHtml(429, 'Too many attempts', '<p>Wait a few minutes and open the site again.</p>' + back);
     r.headers.set('Retry-After', '600');
     return r;
   }
@@ -63,12 +63,12 @@ export async function GET(request: Request) {
   }
   if (!site) return notOnAccount();
   if (!consolePlan(site.plan)) {
-    return ssoHtml(403, 'No remote console for this site', '<p style="color:#9aa4b2">The remote console is not in this site\'s plan.</p>' + back);
+    return ssoHtml(403, 'No remote console for this site', '<p>The remote console is not in this site\'s plan.</p>' + back);
   }
 
   const m = await mintConsoleURL(site.id, email);
   if ('error' in m) {
-    return ssoHtml(502, 'The site could not be opened', '<p style="color:#9aa4b2">PowerGuardian Cloud could not reach it right now. Try again in a moment.</p>' + back);
+    return ssoHtml(502, 'The site could not be opened', '<p>PowerGuardian Cloud could not reach it right now. Try again in a moment.</p>' + back);
   }
   const intent = await mintConsoleIntent(site.id, sid).catch(() => null);
   await logConsoleAccess(email, site.id, 'reopen', site.email, { site: siteName(site, null), ...activityCtx(request) }); // SESSIONS-1 activity line

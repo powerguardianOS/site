@@ -1,5 +1,6 @@
 import { listTesters, PROTECT_LABEL } from '@/app/lib/testers';
 import { BTN, CARD, PageHeader } from '../ui';
+import PlainEmail from '@/app/components/PlainEmail';
 
 // Beta tester sign-ups (admin only: app/admin/layout.tsx). No licence is created automatically — you decide.
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Amsterdam' });
@@ -20,7 +21,7 @@ export default async function TestersPage() {
           {list.map((t) => (
             <li key={t.email} className="px-4 py-3 space-y-1">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="font-medium text-white break-all">{t.name ? `${t.name} · ` : ''}{t.email}</span>
+                <span className="font-medium text-white break-all">{t.name ? `${t.name} · ` : ''}<PlainEmail email={t.email} /></span>
                 <span className="text-xs text-zinc-500">{day(t.created_at)}</span>
               </div>
               <p className="text-sm text-zinc-300">

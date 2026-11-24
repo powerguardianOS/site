@@ -1,7 +1,7 @@
 // AUTO-SSO: Open Console lands the owner signed in on the controller (like UniFi Site Manager → console). When the
 // portal mints a console link it also leaves a short-lived, single-use, site-bound and session-bound "console intent"
 // (an HttpOnly cookie on powerguardian.cloud, app/lib/console-intent.ts). /sso/authorize completes without the Continue
-// tap only with that intent, for a session that passed two-step sign-in, returning to that very site's console host.
+// tap only with that intent, returning to that very site's console host (or a LAN address it reported).
 // Everything else gets the Continue page (or no access) exactly as before.
 // Run: npx tsx tests/console-intent.test.mts
 import { kv, seed, lic, check, done, PUBKEY } from './harness.mts';
@@ -104,7 +104,13 @@ r = await authorize({ session: roy, cookies: [forged] });
 check('an intent with a wrong signature → Continue page', await continuePage(r));
 const o5 = await openConsole(royNoMfa, 'site-roy');
 r = await authorize({ session: royNoMfa, cookies: [o5.pair] });
-check('a session without two-step sign-in → Continue page (the controller then asks its own code)', await continuePage(r));
+const a5 = await decode(r.headers.get('location') ?? '');
+// SSO-UI: the intent, not the session's two-step, is what replaces the tap; the statement stays honest about mfa
+check('a session without two-step sign-in + its own intent → straight back too, the statement WITHOUT mfa (the controller asks its own code)', silent(r) && a5?.site_id === 'site-roy' && a5?.mfa === undefined, `${r.status} ${JSON.stringify(a5)}`);
+r = await authorize({ session: royNoMfa, cookies: [o5.pair] });
+check('…and that intent replayed → Continue page', await continuePage(r));
+r = await authorize({ session: royNoMfa });
+check('a session without two-step sign-in and no intent → Continue page', await continuePage(r));
 const o6 = await openConsole(roy, 'site-roy');
 r = await authorize({ session: eve, cookies: [o6.pair] });
 check('account B (eve) with a session and A\'s intent on A\'s console host → no access, no statement', r.status === 403 && !r.headers.get('location'));

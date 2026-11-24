@@ -11,6 +11,7 @@ import { ControllerBlock } from './ControllerBlock';
 import { isRunning } from '@/app/lib/limits';
 import { BTN, CARD, PageHeader, PlanTag, Status } from '../ui';
 import { termStatus } from '../model';
+import PlainEmail from '@/app/components/PlainEmail';
 
 // Time checks live outside the components (they read the clock).
 const inFuture = (iso: string) => new Date(iso).getTime() > Date.now();
@@ -157,7 +158,7 @@ export default async function CustomerPage({ email: rawEmail }: { email: string 
     return (
       <div className="space-y-3">
         <Link href="/admin/tenants" className="inline-flex h-11 items-center text-sm text-zinc-400 hover:text-white sm:h-auto sm:text-xs">‹ Customers</Link>
-        <h1 className="break-all text-2xl font-semibold">{email}</h1>
+        <h1 className="break-all text-2xl font-semibold"><PlainEmail email={email} /></h1>
         <p className="text-sm text-zinc-400">No account or license found for this address.</p>
         <Link href="/admin/licenses/new" className={BTN}>+ Create a license</Link>
       </div>
@@ -177,7 +178,7 @@ export default async function CustomerPage({ email: rawEmail }: { email: string 
     <div className="max-w-4xl space-y-5">
       <PageHeader
         back={{ href: '/admin/tenants', label: 'Customers' }}
-        title={<span className="break-all">{tenant.email}</span>}
+        title={<span className="break-all"><PlainEmail email={tenant.email} /></span>}
         sub={<>{tenant.registeredAt ? `Customer since ${dateLabel(tenant.registeredAt)}` : 'Not registered yet'} · {siteLicenses.length} site{siteLicenses.length === 1 ? '' : 's'}{tenant.sites.length ? `, ${sitesUp} online` : ''}</>}
       />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">

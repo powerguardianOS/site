@@ -6,6 +6,7 @@ import { dateLabel } from '../format';
 import { checkIn, nowMs, termStatus } from '../model';
 import { BTN_PRIMARY, CARD, Chips, PageHeader, PlanTag, Status, customerHref } from '../ui';
 import type { Tone } from '../ui';
+import PlainEmail from '@/app/components/PlainEmail';
 
 const STATES: { key: 'all' | LicenseState; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -78,7 +79,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: { st
                 <li key={t.email}>
                   <Link href={customerHref(t.email)} className="flex items-center gap-3 px-4 py-3.5 active:bg-zinc-900">
                     <div className="min-w-0 flex-1 space-y-1">
-                      <p className="flex items-center gap-2"><span className="truncate text-[15px] font-medium text-white">{t.email}</span>{t.best && <PlanTag plan={t.best.plan} />}</p>
+                      <p className="flex items-center gap-2"><span className="truncate text-[15px] font-medium text-white"><PlainEmail email={t.email} /></span>{t.best && <PlanTag plan={t.best.plan} />}</p>
                       <Status tone={h.tone} className="text-sm">{h.label}</Status>
                       <p className="text-xs text-zinc-500">{sitesLabel(t)} · {t.devices} UPS{t.devices === 1 ? '' : 'es'}{t.best?.expires_at ? ` · until ${dateLabel(t.best.expires_at)}` : ''}</p>
                     </div>
@@ -103,7 +104,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: { st
                   return (
                     <tr key={t.email} className="hover:bg-zinc-900/40">
                       <td className="px-4 py-3">
-                        <Link href={customerHref(t.email)} className="font-medium text-white hover:text-[#00C66F]">{t.email}</Link>
+                        <Link href={customerHref(t.email)} className="font-medium text-white hover:text-[#00C66F]"><PlainEmail email={t.email} /></Link>
                         <p className="text-xs text-zinc-500">{t.registeredAt ? `Customer since ${dateLabel(t.registeredAt)}` : 'Not registered yet'}</p>
                       </td>
                       <td className="px-4 py-3"><Status tone={h.tone}>{h.label}</Status></td>

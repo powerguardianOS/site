@@ -5,6 +5,7 @@ import { licenseRows, licenseCounts, needsAttention, nowMs, siteCounts } from '.
 import type { Attention } from '../model';
 import { BTN, BTN_PRIMARY, Dot, Kpi, PageHeader, PlanTag, Section, Status, customerHref } from '../ui';
 import type { Tone } from '../ui';
+import PlainEmail from '@/app/components/PlainEmail';
 
 const LEVEL: Record<Attention['level'], { tone: Tone; label: string }> = {
   critical: { tone: 'bad', label: 'Urgent' },
@@ -54,7 +55,7 @@ export default async function AdminOverview() {
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-white">{a.title}</p>
                         <p className="mt-0.5 text-[13px] leading-snug text-zinc-400">{a.cause}</p>
-                        <p className="mt-1 truncate text-xs text-zinc-500">{a.email}{a.at ? ` · ${ago(a.at, now)}` : ''}</p>
+                        <p className="mt-1 truncate text-xs text-zinc-500"><PlainEmail email={a.email} />{a.at ? ` · ${ago(a.at, now)}` : ''}</p>
                       </div>
                       <Link href={a.href} className={`${BTN} shrink-0 self-start whitespace-nowrap sm:self-center`}>{a.action}</Link>
                     </div>
@@ -76,7 +77,7 @@ export default async function AdminOverview() {
                     <Link href={customerHref(r.email)} className="flex min-h-14 items-center gap-3 px-4 py-2.5 hover:bg-zinc-900/50">
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-2 text-sm font-medium text-white"><span className="truncate">{r.site}</span><PlanTag plan={r.plan} /></p>
-                        <p className="truncate text-xs text-zinc-500">{r.email}</p>
+                        <p className="truncate text-xs text-zinc-500"><PlainEmail email={r.email} /></p>
                       </div>
                       <Status tone={r.status.tone} className="whitespace-nowrap text-xs">{r.status.label}</Status>
                     </Link>

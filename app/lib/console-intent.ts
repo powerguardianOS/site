@@ -8,10 +8,12 @@
 //   - session-bound (another session — or another account — cannot use it),
 //   - short-lived  (two minutes: the console page starts the sign-in within seconds),
 //   - single-use   (the random id is marked used in KV at the first try, successful or not).
-// /sso/authorize completes without the Continue tap ONLY with a valid intent, for a session that passed two-step
-// sign-in, for the account that owns the site, returning to that very site's own console host (never a LAN address),
-// and not from a cross-site navigation. Anything else: the Continue page exactly as before. The statement itself is the
-// normal CLOUD-SSO statement; the controller checks it the same way (nonce bound to its own browser cookie, aud, site).
+// /sso/authorize completes without the Continue tap ONLY with a valid intent, for the account that owns the site,
+// returning to that very site's own console host (or a LAN address the site itself reported), and not from a
+// cross-site navigation. Anything else: the Continue page exactly as before. The statement itself is the normal
+// CLOUD-SSO statement (mfa only when the session passed two-step sign-in; see app/sso/authorize for why the intent, not
+// the session's two-step, is what replaces the tap); the controller checks it the same way (nonce bound to its own
+// browser cookie, aud, site).
 import { hmacKey, b64u, unb64u } from '@/app/lib/keys';
 import { kvGet, kvPut } from '@/app/lib/kv';
 import { siteLabel } from '@/app/lib/relay-mint';

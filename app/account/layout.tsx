@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getSession } from '@/app/lib/session';
 import AccountTabs from './components/AccountTabs';
+import PlainEmail from '@/app/components/PlainEmail';
 
 export default async function AccountLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
@@ -27,7 +28,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
       <div className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-4">
         <div className="flex min-w-0 items-center gap-2 text-sm text-zinc-500">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00C66F]" />
-          <span id="account-email" className="truncate">{email}</span>
+          <span id="account-email" className="truncate"><PlainEmail email={email} /></span>
         </div>
         <div className="flex shrink-0 items-center gap-4">
           {isAdmin && (
