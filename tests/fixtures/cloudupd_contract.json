@@ -1,5 +1,5 @@
 {
-  "_about": "CLOUD-UPD V1 shared fixture (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command. The key is the RFC 8032 test vector 1 key: test only, never the real lease key.",
+  "_about": "CLOUD-UPD V1 shared fixture (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command; command_check_now = a signed command with only check_now (UPD-NUDGE). The key is the RFC 8032 test vector 1 key: test only, never the real lease key.",
   "software": {
     "v": 1,
     "controller": {"version": "0.1.122", "latest": "0.1.123", "available": true},
@@ -23,9 +23,21 @@
       "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
       "site_id": "L-sso", "seq": 7, "iat": 1763700000, "exp": 1763700600,
       "desired": {"channel": "beta", "auto_update": true},
-      "request": {"id": "0123456789abcdef0123456789abcdef", "component": "controller", "version": "0.1.123"}
+      "request": {"id": "0123456789abcdef0123456789abcdef", "component": "controller", "version": "0.1.123"},
+      "check_now": true
     },
-    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700600,\"desired\":{\"channel\":\"beta\",\"auto_update\":true},\"request\":{\"id\":\"0123456789abcdef0123456789abcdef\",\"component\":\"controller\",\"version\":\"0.1.123\"}}",
-    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDA2MDAsImRlc2lyZWQiOnsiY2hhbm5lbCI6ImJldGEiLCJhdXRvX3VwZGF0ZSI6dHJ1ZX0sInJlcXVlc3QiOnsiaWQiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsImNvbXBvbmVudCI6ImNvbnRyb2xsZXIiLCJ2ZXJzaW9uIjoiMC4xLjEyMyJ9fQ.GPMSqmuTkPJd2IUS4CEXK-OujBUlbAGyxhGoG4ygSboOW3_jGgpLjMknrmiK2blZ0IMhqTJJlIFB49NqeLnJAA"
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700600,\"desired\":{\"channel\":\"beta\",\"auto_update\":true},\"request\":{\"id\":\"0123456789abcdef0123456789abcdef\",\"component\":\"controller\",\"version\":\"0.1.123\"},\"check_now\":true}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDA2MDAsImRlc2lyZWQiOnsiY2hhbm5lbCI6ImJldGEiLCJhdXRvX3VwZGF0ZSI6dHJ1ZX0sInJlcXVlc3QiOnsiaWQiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsImNvbXBvbmVudCI6ImNvbnRyb2xsZXIiLCJ2ZXJzaW9uIjoiMC4xLjEyMyJ9LCJjaGVja19ub3ciOnRydWV9.8hqTPnBnqU0oVQbUDR3PpOdJlbnpZODeV-gDTXOneJa3g1O9-45OahuegIlvosOvWcAL40y-kufI38bNs7sqDw"
+  },
+  "command_check_now": {
+    "_about": "UPD-NUDGE: a command that only says check now (no desired, no request), as the cloud sends it to a controller that lags its Test/Beta channel. Same test key and now as command.",
+    "payload": {
+      "v": 1, "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso", "seq": 7, "iat": 1763700000, "exp": 1763700300,
+      "check_now": true
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700300,\"check_now\":true}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsImNoZWNrX25vdyI6dHJ1ZX0.SnF02Bpc7pobkQUA-xHBeivOhYM0jnKnkElaYjf9t2q9JoxfsuQz1WcZwND2at0Z2KrgS5qWres8za6lYZZWAQ"
   }
 }

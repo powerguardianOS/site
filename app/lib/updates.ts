@@ -6,9 +6,12 @@
 //   heartbeat reply `command`   = "pgupd1.<b64url(json)>.<b64url(ed25519 sig)>", signed with the lease key over
 //                                 "pgupd1.<b64url(json)>" (the same scheme as the SSO statement, own prefix), fresh
 //                                 iat/exp every beat, bound to the holder's controller id and this site's id.
+//                                 check_now (UPD-NUDGE, app/lib/nudge.ts): "run your normal update check now", for a
+//                                 controller that lags its Test/Beta channel; never on Stable before STAGE-1.
 // The controller decides everything else itself (channel allowed, latest version only, its update gate, signatures).
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
 import { signWithLeaseKey } from '@/app/lib/lease';
+import { nudgeFor } from '@/app/lib/nudge';
 import type { LicenseRecord } from '@/app/lib/license-db';
 import {
   CHANNELS, COMPONENTS, JOB_FINAL, JOB_STATES,
@@ -129,6 +132,7 @@ export type UpdCommand = {
   controller_id: string; site_id: string; seq: number; iat: number; exp: number;
   desired?: { channel?: UpdChannel; auto_update?: boolean };
   request?: { id: string; component: UpdComponent; version: string };
+  check_now?: true;
 };
 
 const b64u = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -139,29 +143,31 @@ export async function signCommand(c: UpdCommand): Promise<string | null> {
   return sig ? `${msg}.${sig}` : null;
 }
 
-export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string } },
+export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string }; check_now?: boolean },
   controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
-  if (!p.desired && !p.request) return null;
+  if (!p.desired && !p.request && !p.check_now) return null;
   return {
     v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: p.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
     ...(p.desired ? { desired: { ...p.desired } } : {}),
     ...(p.request ? { request: { id: p.request.id, component: p.request.component, version: p.request.version } } : {}),
+    ...(p.check_now === true ? { check_now: true as const } : {}),
   };
 }
 
 // The heartbeat side. Only for a beat that carries `software` (an older controller cannot read a command: no read at
 // all) from the holder of the site. What is done, expired for good, or meant for another holder is dropped (only if it
-// is still what was read); a fresh command is signed from the rest. Never fails the heartbeat.
+// is still what was read); a fresh command is signed from the rest, with check_now when nudgeFor says so. Never fails
+// the heartbeat.
 export async function commandForBeat(license: LicenseRecord, controllerId: string, sw: Software | null, nowMs = Date.now()): Promise<string | null> {
   try {
     if (!sw || !controllerId || license.claimed_by !== controllerId) return null;
     let [req, des] = await Promise.all([getRequest(license.id), getDesired(license.id)]);
-    if (!req && !des) return null;
     // asked for another controller (the licence moved since), or this controller turned cloud updates off
     if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw))) { await dropRequest(license.id, req.id); req = null; }
     if (des && (des.claimed_by !== controllerId || !sw.cloud_allowed || sw.applied_seq >= des.seq)) { await dropDesired(license.id, des.seq); des = null; }
     if (req && requestExpired(req, sw, nowMs)) req = null; // kept for the page ("Request expired"), not sent
-    const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined }, controllerId, license.id, Math.floor(nowMs / 1000));
+    const checkNow = await nudgeFor(controllerId, sw, nowMs); // never throws: a nudge problem never costs the rest
+    const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined, check_now: checkNow }, controllerId, license.id, Math.floor(nowMs / 1000));
     return cmd ? await signCommand(cmd) : null;
   } catch {
     return null;
