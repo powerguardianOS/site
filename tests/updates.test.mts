@@ -82,15 +82,20 @@ if (fixture) {
     process.env.LEASE_PRIVATE_KEY = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(fc.test_key_seed_hex, 'hex')]).toString('base64');
     const { signCommand, buildCommand } = await import('../app/lib/updates.ts');
     const mine = await signCommand(fc.payload);
-    const built = buildCommand({ seq: fc.payload.seq, desired: fc.payload.desired, request: fc.payload.request, check_now: fc.payload.check_now }, fc.payload.controller_id, fc.payload.site_id, fc.now);
-    // UPD-NUDGE: a command with only check_now, as a lagging Test/Beta controller gets it
-    const fn = fixture.command_check_now;
+    const built = buildCommand({ seq: fc.payload.seq, desired: fc.payload.desired, request: fc.payload.request }, fc.payload.controller_id, fc.payload.site_id, fc.now);
+    // UPD-NUDGE: the full command with check_now, and a command with only check_now (a lagging Test/Beta controller)
+    const fw = fixture.command_with_check_now, fn = fixture.command_check_now;
+    const mineW = fw ? await signCommand(fw.payload) : null;
+    const builtW = fw ? buildCommand({ seq: fw.payload.seq, desired: fw.payload.desired, request: fw.payload.request, check_now: true }, fw.payload.controller_id, fw.payload.site_id, fc.now) : null;
     const mineN = fn ? await signCommand(fn.payload) : null;
     const builtN = fn ? buildCommand({ seq: fn.payload.seq, check_now: true }, fn.payload.controller_id, fn.payload.site_id, fc.now) : null;
     process.env.LEASE_PRIVATE_KEY = saved;
     check('the site signs the fixture payload to the identical token (prefix, JSON, signature)', mine === fc.token, String(mine).slice(0, 60));
     check('buildCommand makes the same JSON (key order, exp = iat + 600 there; ours uses 300)', JSON.stringify({ ...built, exp: fc.payload.exp }) === fc.payload_json);
-    check('the fixture command carries check_now: true (UPD-NUDGE)', fc.payload.check_now === true && JSON.parse(fc.payload_json).check_now === true);
+    check('the plain fixture command has no check_now', !('check_now' in fc.payload) && !('check_now' in (built ?? {})));
+    check('the full command with check_now verifies the way the controller checks it', !!fw && JSON.stringify(await verifyCmd(fw.token, fc.test_public_key_b64)) === JSON.stringify(fw.payload));
+    check('…the site signs it to the identical token', !!fw && mineW === fw.token, String(mineW).slice(0, 60));
+    check('…and buildCommand({…, check_now}) makes exactly its JSON (check_now last)', !!fw && JSON.stringify({ ...builtW, exp: fw.payload.exp }) === fw.payload_json, JSON.stringify(builtW));
     check('the check_now-only fixture verifies the way the controller checks it', !!fn && JSON.stringify(await verifyCmd(fn.token, fc.test_public_key_b64)) === JSON.stringify(fn.payload));
     check('…the site signs it to the identical token', !!fn && mineN === fn.token, String(mineN).slice(0, 60));
     check('…and buildCommand({check_now}) makes exactly its JSON (exp = iat + 300)', !!fn && JSON.stringify(builtN) === fn.payload_json, JSON.stringify(builtN));

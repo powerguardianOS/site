@@ -4,7 +4,7 @@
 import { kv, kvExp, get, put, seed, lic, check, done, PUBKEY } from './harness.mts';
 
 const { nudgeFor, versionOlder, latestOnChannel, NUDGE_CHANNELS, NUDGE_GAP_S, NUDGE_MIN_CONTROLLER } = await import('../app/lib/nudge.ts');
-const { parseSoftware, UPD_PREFIX } = await import('../app/lib/updates.ts');
+const { parseSoftware, putDesired, UPD_PREFIX } = await import('../app/lib/updates.ts');
 const { POST: heartbeat } = await import('../app/api/cloud/heartbeat/route.ts');
 
 // ---- the update server: what each channel's latest.json answers, and what was asked
@@ -149,5 +149,21 @@ hb = await beat(BETA, CB, raw());
 check('the next beat: no command (30-minute gap)', hb.status === 200 && !('command' in hb));
 hb = await beat(STABLE, CS, raw({ channel: 'stable' }));
 check('a Stable controller behind: no command', hb.status === 200 && !('command' in hb));
+
+// never nudge into Stable: a command that moves a lagging Beta controller to Stable carries no check_now
+const CM = '9'.repeat(64);
+const MOVE = lic('nudge-move', 'nina@n.test', { site_name: 'Moving box', claimed_by: CM });
+seed(MOVE);
+await beat(MOVE, CM, raw()); // first beat: stores the status (and gets its nudge)
+kv.delete('updnudge:' + CM); kvExp.delete('updnudge:' + CM);
+await putDesired(MOVE.id, { seq: 4, desired: { channel: 'stable' }, claimed_by: CM, at: Date.now() });
+hb = await beat(MOVE, CM, raw());
+const mv = await verifyCmd(hb.command);
+check('a command that moves a lagging Beta controller to Stable has no check_now', !!mv && (mv.desired as { channel?: string })?.channel === 'stable' && !('check_now' in mv));
+check('…and no nudge was spent on it (KV untouched)', !kv.has('updnudge:' + CM));
+await putDesired(MOVE.id, { seq: 5, desired: { channel: 'test' }, claimed_by: CM, at: Date.now() });
+hb = await beat(MOVE, CM, raw());
+const mt = await verifyCmd(hb.command);
+check('a move to Test while lagging may still carry check_now', !!mt && (mt.desired as { channel?: string })?.channel === 'test' && mt.check_now === true);
 
 done();
