@@ -100,7 +100,18 @@ if (fixture) {
     check('…the site signs it to the identical token', !!fn && mineN === fn.token, String(mineN).slice(0, 60));
     check('…and buildCommand({check_now}) makes exactly its JSON (exp = iat + 300)', !!fn && JSON.stringify(builtN) === fn.payload_json, JSON.stringify(builtN));
     check('buildCommand: check_now false alone is no command', buildCommand({ seq: 1, check_now: false }, fc.payload.controller_id, fc.payload.site_id, fc.now) === null);
+    // STAGE-1 N3 (contract v2): a rollout hold + delay on its own, and phase 0 (early) with check_now. The site builds
+    // these in N4; today: they verify here as on the controller, and the site's signer makes the identical bytes.
+    for (const name of ['command_rollout', 'command_rollout_early'] as const) {
+      const fr = fixture[name];
+      check(`${name} verifies the way the controller checks it`, !!fr && JSON.stringify(await verifyCmd(fr.token, fc.test_public_key_b64)) === JSON.stringify(fr.payload));
+      process.env.LEASE_PRIVATE_KEY = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(fc.test_key_seed_hex, 'hex')]).toString('base64');
+      const mineR = fr ? await signCommand(fr.payload) : null;
+      process.env.LEASE_PRIVATE_KEY = saved;
+      check('…the site signs it to the identical token', !!fr && mineR === fr.token, String(mineR).slice(0, 60));
+    }
   }
+  if (body.rollout) check('software.rollout (STAGE-1) does not stop the report from parsing', !!f && f.channel === body.channel);
 } else {
   console.log('\n(no controller fixture yet: tests/fixtures/cloudupd_contract.json — the contract example above stands in)');
 }

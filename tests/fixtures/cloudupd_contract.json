@@ -1,29 +1,70 @@
 {
-  "_about": "CLOUD-UPD V1 shared fixture (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command; command_with_check_now = the same command with check_now (UPD-NUDGE); command_check_now = a signed command with only check_now. The key is the RFC 8032 test vector 1 key: test only, never the real lease key.",
+  "_about": "CLOUD-UPD shared fixture, contract v2 (STAGE-1 N3: software.rollout, command rollout) (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command; command_with_check_now = the same command with check_now (UPD-NUDGE); command_check_now = a signed command with only check_now. The key is the RFC 8032 test vector 1 key: test only, never the real lease key. command_rollout = a command with only a rollout hold + delay; command_rollout_early = check_now + phase 0 (early).",
   "software": {
     "v": 1,
-    "controller": {"version": "0.1.122", "latest": "0.1.123", "available": true},
-    "os": {"version": "0.1.107", "latest": "", "available": false},
+    "controller": {
+      "version": "0.1.122",
+      "latest": "0.1.123",
+      "available": true
+    },
+    "os": {
+      "version": "0.1.107",
+      "latest": "",
+      "available": false
+    },
     "channel": "beta",
-    "channels": ["stable", "beta"],
+    "channels": [
+      "stable",
+      "beta"
+    ],
     "auto_update": true,
-    "window": {"enabled": true, "start": "02:00", "end": "05:00", "tz": "Europe/Amsterdam"},
+    "window": {
+      "enabled": true,
+      "start": "02:00",
+      "end": "05:00",
+      "tz": "Europe/Amsterdam"
+    },
     "cloud_allowed": true,
     "checked_at": 1763700000,
     "blocked": "",
-    "job": {"id": "0123456789abcdef0123456789abcdef", "component": "controller", "state": "downloading", "version": "0.1.123", "message": "", "at": 1763700000},
-    "applied_seq": 7
+    "job": {
+      "id": "0123456789abcdef0123456789abcdef",
+      "component": "controller",
+      "state": "downloading",
+      "version": "0.1.123",
+      "message": "",
+      "at": 1763700000
+    },
+    "applied_seq": 7,
+    "rollout": {
+      "version": "0.1.130",
+      "group": 63,
+      "state": "installing",
+      "at": 1763700000,
+      "from": "0.1.129"
+    }
   },
   "command": {
     "test_key_seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
     "test_public_key_b64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
     "now": 1763700000,
     "payload": {
-      "v": 1, "typ": "upd",
+      "v": 1,
+      "typ": "upd",
       "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-      "site_id": "L-sso", "seq": 7, "iat": 1763700000, "exp": 1763700600,
-      "desired": {"channel": "beta", "auto_update": true},
-      "request": {"id": "0123456789abcdef0123456789abcdef", "component": "controller", "version": "0.1.123"}
+      "site_id": "L-sso",
+      "seq": 7,
+      "iat": 1763700000,
+      "exp": 1763700600,
+      "desired": {
+        "channel": "beta",
+        "auto_update": true
+      },
+      "request": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "component": "controller",
+        "version": "0.1.123"
+      }
     },
     "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700600,\"desired\":{\"channel\":\"beta\",\"auto_update\":true},\"request\":{\"id\":\"0123456789abcdef0123456789abcdef\",\"component\":\"controller\",\"version\":\"0.1.123\"}}",
     "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDA2MDAsImRlc2lyZWQiOnsiY2hhbm5lbCI6ImJldGEiLCJhdXRvX3VwZGF0ZSI6dHJ1ZX0sInJlcXVlc3QiOnsiaWQiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsImNvbXBvbmVudCI6ImNvbnRyb2xsZXIiLCJ2ZXJzaW9uIjoiMC4xLjEyMyJ9fQ.GPMSqmuTkPJd2IUS4CEXK-OujBUlbAGyxhGoG4ygSboOW3_jGgpLjMknrmiK2blZ0IMhqTJJlIFB49NqeLnJAA"
@@ -31,11 +72,22 @@
   "command_with_check_now": {
     "_about": "UPD-NUDGE: the full command plus check_now. Same test key and now as command.",
     "payload": {
-      "v": 1, "typ": "upd",
+      "v": 1,
+      "typ": "upd",
       "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-      "site_id": "L-sso", "seq": 7, "iat": 1763700000, "exp": 1763700600,
-      "desired": {"channel": "beta", "auto_update": true},
-      "request": {"id": "0123456789abcdef0123456789abcdef", "component": "controller", "version": "0.1.123"},
+      "site_id": "L-sso",
+      "seq": 7,
+      "iat": 1763700000,
+      "exp": 1763700600,
+      "desired": {
+        "channel": "beta",
+        "auto_update": true
+      },
+      "request": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "component": "controller",
+        "version": "0.1.123"
+      },
       "check_now": true
     },
     "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700600,\"desired\":{\"channel\":\"beta\",\"auto_update\":true},\"request\":{\"id\":\"0123456789abcdef0123456789abcdef\",\"component\":\"controller\",\"version\":\"0.1.123\"},\"check_now\":true}",
@@ -44,12 +96,54 @@
   "command_check_now": {
     "_about": "UPD-NUDGE: a command that only says check now (no desired, no request), as the cloud sends it to a controller that lags its Test/Beta channel. Same test key and now as command.",
     "payload": {
-      "v": 1, "typ": "upd",
+      "v": 1,
+      "typ": "upd",
       "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
-      "site_id": "L-sso", "seq": 7, "iat": 1763700000, "exp": 1763700300,
+      "site_id": "L-sso",
+      "seq": 7,
+      "iat": 1763700000,
+      "exp": 1763700300,
       "check_now": true
     },
     "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700300,\"check_now\":true}",
     "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsImNoZWNrX25vdyI6dHJ1ZX0.SnF02Bpc7pobkQUA-xHBeivOhYM0jnKnkElaYjf9t2q9JoxfsuQz1WcZwND2at0Z2KrgS5qWres8za6lYZZWAQ"
+  },
+  "command_rollout": {
+    "_about": "STAGE-1: PowerGuardian holds 0.1.130 and shifts its phases by an hour. Only narrows: taken even with cloud updates off. Same test key and now as command.",
+    "payload": {
+      "v": 1,
+      "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso",
+      "seq": 7,
+      "iat": 1763700000,
+      "exp": 1763700300,
+      "rollout": {
+        "version": "0.1.130",
+        "held": true,
+        "delay_s": 3600
+      }
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700300,\"rollout\":{\"version\":\"0.1.130\",\"held\":true,\"delay_s\":3600}}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsInJvbGxvdXQiOnsidmVyc2lvbiI6IjAuMS4xMzAiLCJoZWxkIjp0cnVlLCJkZWxheV9zIjozNjAwfX0.7RN5cYpEuYfuHzeXE4YkZsIDvLCJf2utNhITBYGb6thfqmNIXYNOyUW7fAwZ3HkN_huPBxQyzPGDDpbisg9ODg"
+  },
+  "command_rollout_early": {
+    "_about": "STAGE-1: phase 0 (Roy's own sites) for 0.1.130 plus check now. early is taken only while cloud updates are allowed. Same test key and now as command.",
+    "payload": {
+      "v": 1,
+      "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso",
+      "seq": 7,
+      "iat": 1763700000,
+      "exp": 1763700300,
+      "check_now": true,
+      "rollout": {
+        "version": "0.1.130",
+        "early": true
+      }
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700300,\"check_now\":true,\"rollout\":{\"version\":\"0.1.130\",\"early\":true}}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsImNoZWNrX25vdyI6dHJ1ZSwicm9sbG91dCI6eyJ2ZXJzaW9uIjoiMC4xLjEzMCIsImVhcmx5Ijp0cnVlfX0.eB2omX6USAG8ptVJS0edJxLnzUghT4seXPT6g4hdSRrGp5_eWRBYuZZsYl3uWhqH6PT35umKKkkxqisWo_R2DQ"
   }
 }
