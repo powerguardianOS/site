@@ -16,16 +16,24 @@ export async function POST(req: NextRequest) {
   // Limits come before the license lookup so they also slow down anyone
   // probing which addresses hold a license: 10 requests/hour per IP and
   // 3 codes/hour per address (which also caps guessing a 6-digit code).
-  if (
-    (await rateLimited(`sendcode:ip:${clientIp(req)}`, 10, 3600)) ||
-    (await rateLimited(`sendcode:email:${email.toLowerCase()}`, 3, 3600))
-  ) {
-    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
+  // Fail closed: this sends mail, so a KV outage answers 503, never an unlimited sender.
+  try {
+    if (
+      (await rateLimited(`sendcode:ip:${clientIp(req)}`, 10, 3600, true)) ||
+      (await rateLimited(`sendcode:email:${email.toLowerCase()}`, 3, 3600, true))
+    ) {
+      return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
+    }
+  } catch {
+    return NextResponse.json({ error: 'unavailable' }, { status: 503 });
   }
 
+  // SEC-15: the same answer whether or not the address holds a license (no e-mail enumeration); only a license
+  // holder gets a mail. The wait stands in for the KV write + mail, so the timing does not tell either.
   const license = await getLicenseByEmail(email);
   if (!license) {
-    return NextResponse.json({ error: 'no_license' }, { status: 404 });
+    await new Promise((r) => setTimeout(r, 150 + (crypto.getRandomValues(new Uint8Array(1))[0] % 200)));
+    return NextResponse.json({ sent: true });
   }
 
   const buf = new Uint32Array(1);

@@ -1,5 +1,5 @@
 export const runtime = 'edge';
-import { kvGet, kvDel } from '@/app/lib/kv';
+import { kvGet, kvTake } from '@/app/lib/kv';
 import { NextRequest, NextResponse } from 'next/server';
 import { getLinkableLicense, getLicenses } from '@/app/lib/license-db';
 import { effectiveLimit } from '@/app/lib/limits';
@@ -15,11 +15,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ valid: false }, { status: 400 });
   }
 
-  if (
-    (await rateLimited(`verifycode:ip:${clientIp(req)}`, 30, 3600)) ||
-    (await rateLimited(`verifycode:email:${email.toLowerCase()}`, 10, 3600))
-  ) {
-    return NextResponse.json({ valid: false, error: 'rate_limited' }, { status: 429 });
+  // Fail closed: this mints credentials (ticket, relay token), so a KV outage answers 503, never unlimited guessing.
+  try {
+    if (
+      (await rateLimited(`verifycode:ip:${clientIp(req)}`, 30, 3600, true)) ||
+      (await rateLimited(`verifycode:email:${email.toLowerCase()}`, 10, 3600, true))
+    ) {
+      return NextResponse.json({ valid: false, error: 'rate_limited' }, { status: 429 });
+    }
+  } catch {
+    return NextResponse.json({ valid: false, error: 'unavailable' }, { status: 503 });
   }
 
   const raw = await kvGet(`otp:${email.toLowerCase()}`);
@@ -29,7 +34,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const { code: stored, expires } = JSON.parse(raw);
-    await kvDel(`otp:${email.toLowerCase()}`);
+    // One try per code, also for parallel guesses: only the request that takes the code compares it.
+    if (!(await kvTake(`otp:${email.toLowerCase()}`))) {
+      return NextResponse.json({ valid: false }, { status: 401 });
+    }
 
     if (expires < Date.now()) {
       return NextResponse.json({ valid: false }, { status: 401 });
