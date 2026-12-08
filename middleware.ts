@@ -14,7 +14,7 @@ const COMMON: Record<string, string> = {
 };
 // The hand-built pages (app/lib/page-html.ts) send their own, stricter CSP and Referrer-Policy (SSO widens
 // form-action to the controller, the confirm pages need Referrer-Policy same-origin): never stack ours on them.
-const OWN_POLICY = ['/api/auth/', '/login/mfa', '/sso/'];
+const OWN_POLICY = ['/api/auth/', '/login/mfa', '/sso/', '/console/'];
 
 export function securityHeaders(pathname: string): Record<string, string> {
   if (OWN_POLICY.some((p) => pathname.startsWith(p))) return { ...COMMON };

@@ -26,7 +26,7 @@ check('the /account redirect to /login carries them too', hasCommon(mw('https://
 check('the www → apex redirect carries them too', hasCommon(mw('https://www.powerguardian.cloud/x')));
 
 console.log('\nhand-built pages keep their own policy');
-for (const p of ['/api/auth/verify', '/api/auth/logout', '/login/mfa', '/sso/authorize']) {
+for (const p of ['/api/auth/verify', '/api/auth/logout', '/login/mfa', '/sso/authorize', '/console/open', '/console/reopen']) {
   const r = mw('https://powerguardian.cloud' + p);
   check(`${p}: common headers, no second CSP or Referrer-Policy`, hasCommon(r) && !r.headers.get('content-security-policy') && !r.headers.get('referrer-policy'));
 }

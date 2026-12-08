@@ -18,8 +18,9 @@ const m1 = mails.length;
 const unknown = await post(sendCode, '/api/license/send-code', { email: 'nobody@x.nl' });
 const unknownBody = await unknown.json();
 check('license holder: 200 { sent: true } and a mail', known.status === 200 && knownBody.sent === true && mails.some((m) => m.to === 'owner@x.nl'));
-check('unknown address: the same 200 { sent: true }, no mail, no code stored',
-  unknown.status === 200 && JSON.stringify(unknownBody) === JSON.stringify(knownBody) && mails.length === m1 && !kv.has('otp:nobody@x.nl'),
+// Controllers in the field read 404 no_license as "offer SMTP instead": kept until a controller release reads 200.
+check('unknown address: 404 no_license (what shipped controllers expect), no mail, no code stored',
+  unknown.status === 404 && unknownBody.error === 'no_license' && mails.length === m1 && !kv.has('otp:nobody@x.nl'),
   `${unknown.status} ${JSON.stringify(unknownBody)}`);
 
 console.log('\nverify-code: a code works once');

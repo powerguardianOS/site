@@ -28,12 +28,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'unavailable' }, { status: 503 });
   }
 
-  // SEC-15: the same answer whether or not the address holds a license (no e-mail enumeration); only a license
-  // holder gets a mail. The wait stands in for the KV write + mail, so the timing does not tell either.
+  // Controllers in the field read 404 no_license as "no licence for this address, offer SMTP instead"
+  // (license_validate.go, mfa.go, auth_magic.go). The same answer for every address (no enumeration) waits
+  // for a controller release that reads 200 as "sent if this address holds a licence" (SEC-15 follow-up);
+  // until then the rate limits above are what slows probing down.
   const license = await getLicenseByEmail(email);
   if (!license) {
-    await new Promise((r) => setTimeout(r, 150 + (crypto.getRandomValues(new Uint8Array(1))[0] % 200)));
-    return NextResponse.json({ sent: true });
+    return NextResponse.json({ error: 'no_license' }, { status: 404 });
   }
 
   const buf = new Uint32Array(1);
