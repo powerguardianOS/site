@@ -25,8 +25,9 @@ export async function POST(request: Request) {
   if (await rateLimited(`rollout:admin:${admin}`, 20, 3600)) return json({ error: 'too_many' }, 429);
   const view = await rolloutView();
   if (!view.version || view.version !== body.version) return json({ error: 'stale', message: 'The rollout changed. Reload the page.' }, 409);
-  if (action === 'pause' && view.hold?.held) return json({ error: 'already_paused', message: 'It is paused already.' }, 409);
-  if (action === 'resume' && !view.hold?.held) return json({ error: 'not_paused', message: 'It is not paused.' }, 409);
+  const held = view.hold?.version === view.version && view.hold.held; // a hold of an older release is not this one's
+  if (action === 'pause' && held) return json({ error: 'already_paused', message: 'It is paused already.' }, 409);
+  if (action === 'resume' && !held) return json({ error: 'not_paused', message: 'It is not paused.' }, 409);
   if (!(await takeStepUp(who.sessionId))) return json(STEP_UP_REQUIRED, 403);
   const hold = action === 'pause'
     ? await pause(view.version, 'admin', 'paused by PowerGuardian')

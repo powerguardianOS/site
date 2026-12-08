@@ -9,7 +9,7 @@ const when = (s: number) => new Date(s * 1000).toLocaleString('en-GB', { day: 'n
 const BAD: Record<'failed' | 'not_back', string> = { failed: 'failed or went back', not_back: 'did not come back' };
 
 function statusLine(v: RolloutView): { tone: 'ok' | 'warn' | 'bad' | 'idle'; text: string } {
-  const h = v.hold;
+  const h = v.hold?.version === v.version ? v.hold : null;
   if (h?.held) return { tone: 'bad', text: `Paused since ${when(h.since)} — ${h.reason || 'paused'} (${h.by === 'auto' ? 'automatic' : 'by you'})` };
   if (!v.release) return { tone: 'warn', text: 'The signed release information could not be read or checked. Nothing is counted as a release until it can.' };
   if (v.release.mode === 'immediate') return { tone: 'ok', text: 'Not staged: everyone may install it now.' };
@@ -34,7 +34,7 @@ export default async function RolloutPage() {
         <>
           <div className={`${CARD} space-y-3 p-4`} id="rollout-status">
             <Status tone={line.tone}>{line.text}</Status>
-            {v.release?.mode !== 'immediate' && <RolloutControls version={v.version} held={!!v.hold?.held} />}
+            {v.release?.mode !== 'immediate' && <RolloutControls version={v.version} held={!!(v.hold?.version === v.version && v.hold.held)} />}
             {v.hold && !v.hold.file && (
               <p className="text-xs text-amber-300">The update server was not told (no hold token set yet): only controllers that are connected to the cloud get the pause.</p>
             )}

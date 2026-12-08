@@ -101,8 +101,8 @@ export function currentRelease(nowMs = Date.now()): Promise<Release | null> {
     const [m, s] = await Promise.all([fetchBytes(`${base}/${ROLLOUT_CHANNEL}/latest.json`), fetchBytes(`${base}/${ROLLOUT_CHANNEL}/latest.json.sig`)]);
     if (!m || !s || !(await verifyRelease(m, s))) return null;
     try { return parseRelease(JSON.parse(new TextDecoder().decode(m))); } catch { return null; }
-  })().then((r) => { if (!r) entry.at = nowMs - 4 * 60_000; return r; }); // a miss is asked again after a minute
-  Object.assign(releaseCache, entry);
+  })().then((r) => { if (!r && releaseCache.p === entry.p) releaseCache.at = nowMs - 4 * 60_000; return r; }); // a miss is asked again after a minute
+  releaseCache.at = entry.at; releaseCache.p = entry.p;
   return entry.p;
 }
 
@@ -158,7 +158,7 @@ export type Tally = {
 export function tally(recs: Rec[], nowS: number, sinceS = 0): Tally {
   const t: Tally = { tried: 0, failed: 0, notBack: 0, succeeded: 0, installing: 0, waiting: 0, held: 0, eligible: 0, done: 0, bad: [] };
   for (const r of recs) {
-    const attempted = r.first_installing > 0 || r.first_running > 0;
+    const attempted = r.first_installing > 0 || r.first_running > 0 || r.failed_at > 0;
     if (attempted) t.tried++;
     // a failure from before the last resume was dealt with then; counting it again would stop the rollout at once
     const failed = r.failed_at > sinceS && r.failed_at > 0;
@@ -202,13 +202,15 @@ async function pushHold(h: Hold): Promise<boolean> {
   const token = process.env.HOLD_TOKEN;
   if (!token) return false;
   const base = localOnlyBase(process.env.PG_UPDATE_BASE_URL, 'https://updates.powerguardian.cloud');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
   try {
     const r = await fetch(`${base}/_rollout/hold/${ROLLOUT_CHANNEL}`, {
-      method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, redirect: 'error',
+      signal: ctl.signal, method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, redirect: 'error',
       body: JSON.stringify({ v: 1, version: h.version, held: h.held, since: h.since, delay_s: h.delay_s, reason: h.reason }),
     });
     return r.status === 200;
-  } catch { return false; }
+  } catch { return false; } finally { clearTimeout(timer); }
 }
 
 async function saveHold(h: Hold): Promise<Hold> {
@@ -239,7 +241,10 @@ async function recordsOf(version: string): Promise<{ recs: Rec[]; truncated: boo
 
 export async function evaluate(version: string, nowS = Math.floor(Date.now() / 1000)): Promise<Hold | null> {
   const hold = await getHold();
-  if (hold && hold.version === version && hold.held) return null;
+  if (hold && hold.version === version && hold.held) {
+    if (!hold.file) await saveHold(hold); // the update server missed it: try again (at most once a minute, like every evaluation)
+    return null;
+  }
   const { recs } = await recordsOf(version);
   const sinceF = hold && hold.version === version ? hold.resumed_at : 0;
   const t = tally(recs, nowS, sinceF);
@@ -293,11 +298,12 @@ export async function rolloutCommandFor(license: Pick<LicenseRecord, 'email' | '
   try {
     if (!sw) return null;
     const hold = await getHold();
-    if (hold && (hold.held || hold.delay_s > 0)) {
+    const rel = await currentRelease(nowMs);
+    // a hold or delay of an older release says nothing about this one (and must not hide phase 0 of the new one)
+    if (hold && (hold.held || hold.delay_s > 0) && (!rel || rel.version === hold.version)) {
       return { version: hold.version, ...(hold.held ? { held: true as const } : {}), ...(hold.delay_s > 0 ? { delay_s: hold.delay_s } : {}) };
     }
     if (!isPhaseZero(license)) return null;
-    const rel = await currentRelease(nowMs);
     if (!rel || rel.mode !== 'staged') return null;
     return { version: rel.version, early: true };
   } catch {

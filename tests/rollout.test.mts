@@ -236,4 +236,27 @@ check('view: a hold shifts when everyone gets it', view.everyoneAt === (view.rel
 const open = R.openPhase(view.release!, 0, NOW + 4 * 86_400);
 check('openPhase: day 4 → phase 2 (25 %); with a 2 day shift → still phase 1', open.index === 2 && open.pct === 25 && R.openPhase(view.release!, 2 * 86_400, NOW + 4 * 86_400).index === 1);
 
+console.log('\nreview fixes');
+check('a failure without a seen install still counts as tried (F never exceeds A)', R.tally([R.foldBeat(null, 'X', ro('failed'), false, 5)], 6).tried === 1);
+// a hold of an OLD release must not hide phase 0 of the new one, nor block pause/resume of it
+await publish(staged({ version: '0.1.140' })); minutePasses();
+const oldHold = get('rollout:hold:stable'); check('(setup) the hold is for the old release', oldHold.version === VER);
+hb = await beat(FOUNDER, SES(90), '0.1.129', null);
+check('new release 0.1.140: phase 0 early, not the stale hold of 0.1.130', cmdOf(hb)?.rollout?.version === '0.1.140' && cmdOf(hb).rollout.early === true && cmdOf(hb).rollout.held === undefined);
+hb = await beat(sites[20], SES(21), '0.1.129', null);
+check('…an ordinary customer gets no stale hold either', !hb.command);
+await grant(adm);
+r = await act(adm, { action: 'pause', version: '0.1.140' });
+check('Roy can pause the new release although the old one is still held', r.status === 200 && get('rollout:hold:stable').version === '0.1.140' && get('rollout:hold:stable').held === true);
+// the hold file missed: the next evaluation tries the update server again
+holdPuts = []; holdStatus = 500; const hh = get('rollout:hold:stable'); hh.file = false; put('rollout:hold:stable', hh); holdStatus = 200;
+await R.evaluate('0.1.140');
+check('a hold the update server did not get is pushed again', holdPuts.length === 1 && get('rollout:hold:stable').file === true);
+// a failed manifest read is asked again after about a minute, not after five
+await publish(staged({ version: '0.1.140' }), true);
+check('tampered → no release', (await R.currentRelease(Date.now())) === null);
+await publish(staged({ version: '0.1.140' }), false);
+R.forgetRelease(); await R.currentRelease(Date.now() - 6 * 60_000); // pretend an old failed ask… then a good manifest
+check('after the manifest is good again a call a minute later reads it', (await R.currentRelease(Date.now() + 61_000))?.version === '0.1.140');
+
 done();
