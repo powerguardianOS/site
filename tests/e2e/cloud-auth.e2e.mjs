@@ -32,7 +32,11 @@ const demo = (page) => page.evaluate(() => {
 const shot = async (page, name, full = false) => { await demo(page); await page.screenshot({ path: SHOTS + name, fullPage: full }); };
 const lastMail = (to) => stack.mails.filter((m) => m.to === to).at(-1);
 const codeIn = (m) => m.text.match(/\b(\d{6})\b/)[1];
-const signOut = async (page) => { await page.goto(BASE + '/api/auth/logout'); await page.waitForLoadState(); };
+const signOut = async (page) => { // SEC-15: sign-out is POST-only (same origin), like the account page's button
+  await page.goto(BASE + '/'); // a Next page: the hand-built pages' CSP blocks fetch
+  await page.evaluate(() => fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }));
+  await page.goto(BASE + '/'); await page.waitForLoadState();
+};
 const fontPx = (loc) => loc.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
 const tall = async (loc, min = 44) => { const b = await loc.boundingBox(); return !!b && b.height >= min; };
 

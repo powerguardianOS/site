@@ -49,7 +49,11 @@ async function signInByLink(page, email, n, click = 'click') {
 const loginShape = async (page) => (await page.locator('form button[type=submit]').count()) === 1
   && (await page.locator('#signin-submit').textContent()) === 'Sign in'
   && await page.locator('#use-passkey').isVisible() && await page.locator('#forgot-password').isVisible();
-const signOut = async (page) => { await page.goto(BASE + '/api/auth/logout'); await page.waitForLoadState(); };
+const signOut = async (page) => { // SEC-15: sign-out is POST-only (same origin), like the account page's button
+  await page.goto(BASE + '/'); // a Next page: the hand-built pages' CSP blocks fetch
+  await page.evaluate(() => fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }));
+  await page.goto(BASE + '/'); await page.waitForLoadState();
+};
 
 const chrome = await chromium.launch();
 try {
