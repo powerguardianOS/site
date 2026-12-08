@@ -4,7 +4,7 @@
 // Run: npx tsx tests/isolation.test.mts        (the full chain: node scripts/isolation-e2e.mjs)
 import { kv, put, get, seed, lic, check, done } from './harness.mts';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { createSession, getSession, getSessionInfo } from '../app/lib/session.ts';
+import { createSession, getSession, getSessionInfo, hashId } from '../app/lib/session.ts';
 
 process.env.RELAY_MINT_SECRET = 'mint-secret';
 const mints: string[] = [];
@@ -41,7 +41,7 @@ const json = async (r: Response) => ({ status: r.status, ...(await r.json().catc
 const ORIGIN = 'https://powerguardian.cloud';
 const malCookie = await createSession('mallory@test');
 const malSid = malCookie; // ownerGuard keys the re-confirmation by the cookie value
-put('reconfirm:ok:' + malSid, '1'); // mallory even passed the e-mail re-confirmation for her own account
+put('reconfirm:ok:' + await hashId(malSid), '1'); // mallory even passed the e-mail re-confirmation for her own account
 const own = (method: string, path: string, body: unknown, cookie = malCookie) =>
   new Request(ORIGIN + path, { method, headers: { cookie: 'pg_session=' + cookie, 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
 const ctl = (path: string, token: string, cid: string, body?: unknown, method = 'POST') =>
