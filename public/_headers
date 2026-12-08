@@ -1,0 +1,9 @@
+# SEC-15: the same security headers middleware.ts sets on dynamic responses, for the static files Pages serves.
+# (Pages applies this file to static assets only, never to Functions responses, so the hand-built pages keep their own CSP.)
+/*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'
