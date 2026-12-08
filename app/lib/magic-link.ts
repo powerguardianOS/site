@@ -1,6 +1,6 @@
 export const runtime = 'edge';
 
-import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
+import { kvGet, kvPut, kvDel, kvTake } from '@/app/lib/kv';
 import { getSignInRequest, startedBeforeEpoch } from '@/app/lib/signin-code';
 
 // LOGIN-1: a sign-in link is opened with GET by more than the user: mail scanners, link previews, browser prefetch.
@@ -53,11 +53,13 @@ export async function peekMagicToken(token: string): Promise<MagicLink | null> {
   return read(token);
 }
 
-// Uses the link up: returns it once, then null.
+// Uses the link up: returns it once, then null. SEC-15: taken atomically (kvTake), so of two parallel clicks on one
+// link only one signs in.
 export async function consumeMagicToken(token: string): Promise<MagicLink | null> {
   const link = await read(token);
-  if (TOKEN_RE.test(token)) await kvDel(`magic:${token}`);
-  return link;
+  if (!TOKEN_RE.test(token)) return null;
+  if (!link) { await kvDel(`magic:${token}`); return null; }
+  return (await kvTake(`magic:${token}`)) ? link : null;
 }
 
 // "r***@gmail.com": enough for the owner to recognise, not a full address for whoever else opens the link.

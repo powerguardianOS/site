@@ -74,6 +74,11 @@ check('an expired link goes to /login?error=link', loc(exp).pathname === '/login
 const none = await get(SITE + '/api/auth/verify');
 check('a link without token goes to /login?error=link', loc(none).pathname === '/login' && loc(none).searchParams.get('error') === 'link');
 
+console.log('\nSEC-15: two parallel clicks on one link');
+const lp = await askLink('twice@x.nl');
+const both = await Promise.all([post(tokenOf(lp)), post(tokenOf(lp))]);
+check('only one of two simultaneous confirms signs in', both.filter((r) => !!sessionCookie(r)).length === 1, both.map((r) => r.status + (sessionCookie(r) ? '+cookie' : '')).join(' '));
+
 console.log('\nthe button only works from this site');
 const l3 = await askLink('csrf@x.nl');
 const cross = await post(tokenOf(l3), 'https://evil.example');
