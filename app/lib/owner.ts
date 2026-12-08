@@ -1,4 +1,4 @@
-import { getSessionInfo } from '@/app/lib/session';
+import { getSessionInfo, hashId } from '@/app/lib/session';
 import { clientInfo } from '@/app/lib/client-info';
 import { sendEmail } from '@/app/lib/email';
 
@@ -38,6 +38,8 @@ import { kvGet as kvGetChecked, kvPut as kvPutChecked, kvDel as kvDelChecked } f
 const kvGet = (k: string) => kvGetChecked(k).catch(() => null);
 const kvPut = (k: string, v: string, ttl: number) => kvPutChecked(k, v, ttl);
 const kvDel = (k: string) => kvDelChecked(k).catch(() => {});
+// SEC-15: keyed on the session's hash (as session:h:), never the cookie itself: storage must not hold a usable id.
+const okKey = async (sessionId: string) => `reconfirm:ok:${await hashId(sessionId)}`;
 
 export async function sendReconfirmCode(email: string): Promise<void> {
   const buf = new Uint32Array(1);
@@ -57,10 +59,10 @@ export async function verifyReconfirmCode(email: string, sessionId: string, code
     return false;
   }
   await kvDel(`reconfirm:code:${email}`);
-  await kvPut(`reconfirm:ok:${sessionId}`, '1', 600);
+  await kvPut(await okKey(sessionId), '1', 600);
   return true;
 }
 
 export async function isReconfirmed(sessionId: string): Promise<boolean> {
-  return (await kvGet(`reconfirm:ok:${sessionId}`)) === '1';
+  return (await kvGet(await okKey(sessionId))) === '1';
 }
