@@ -22,6 +22,11 @@ export const MIN_CONTROLLER = '0.1.123';
 
 export type SoftwarePart = { version: string; latest: string; available: boolean };
 export type SoftwareJob = { id: string; component: UpdComponent; state: JobState; version: string; message: string; at: number };
+// STAGE-1: how this controller is doing with the staged stable release (software.rollout, only reported for one).
+export const ROLLOUT_STATES = ['waiting', 'held', 'eligible', 'installing', 'done', 'failed', 'rolled_back'] as const;
+export type RolloutState = (typeof ROLLOUT_STATES)[number];
+export type SoftwareRollout = { version: string; group: number; state: RolloutState; at: number; from: string };
+
 export type Software = {
   v: 1;
   controller: SoftwarePart;
@@ -35,6 +40,7 @@ export type Software = {
   blocked: string;
   job: SoftwareJob | null;
   applied_seq: number;
+  rollout: SoftwareRollout | null;
 };
 
 export type Pending = {

@@ -12,10 +12,11 @@
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
 import { signWithLeaseKey } from '@/app/lib/lease';
 import { NUDGE_CHANNELS, nudgeFor } from '@/app/lib/nudge';
+import { rolloutCommandFor, type RolloutCommand } from '@/app/lib/rollout';
 import type { LicenseRecord } from '@/app/lib/license-db';
 import {
-  CHANNELS, COMPONENTS, JOB_FINAL, JOB_STATES,
-  type JobState, type Pending, type Software, type SoftwareJob, type SoftwarePart, type UpdChannel, type UpdComponent,
+  CHANNELS, COMPONENTS, JOB_FINAL, JOB_STATES, ROLLOUT_STATES,
+  type JobState, type RolloutState, type SoftwareRollout, type Pending, type Software, type SoftwareJob, type SoftwarePart, type UpdChannel, type UpdComponent,
 } from '@/app/lib/updates-view';
 
 export const UPD_PREFIX = 'pgupd1.';
@@ -47,6 +48,15 @@ function job(v: unknown): SoftwareJob | null {
   return { id, component: v.component, state: v.state as JobState, version: ver(v.version), message: str(v.message, 200), at: ts(v.at) };
 }
 
+// software.rollout: one staged stable release. Anything that does not fit is "no report" (null), never a guess.
+function rolloutReport(v: unknown): SoftwareRollout | null {
+  if (!isObj(v)) return null;
+  const version = ver(v.version);
+  const group = typeof v.group === 'number' && Number.isInteger(v.group) && v.group >= 1 && v.group <= 100 ? v.group : 0;
+  if (!version || !group || typeof v.state !== 'string' || !(ROLLOUT_STATES as readonly string[]).includes(v.state)) return null;
+  return { version, group, state: v.state as RolloutState, at: ts(v.at), from: ver(v.from) };
+}
+
 // The `software` field of a heartbeat, rebuilt field by field: nothing the controller sends adds keys, markup or size.
 // null = absent or not version 1 (an older controller: the tab says so).
 export function parseSoftware(v: unknown): Software | null {
@@ -70,6 +80,7 @@ export function parseSoftware(v: unknown): Software | null {
     blocked: str(v.blocked, 160),
     job: job(v.job),
     applied_seq: seq,
+    rollout: rolloutReport(v.rollout),
   };
 }
 
@@ -133,6 +144,7 @@ export type UpdCommand = {
   desired?: { channel?: UpdChannel; auto_update?: boolean };
   request?: { id: string; component: UpdComponent; version: string };
   check_now?: true;
+  rollout?: RolloutCommand; // STAGE-1: a hold / delay for one stable release, or phase 0 (early); the controller only ever narrows with it unless early is allowed
 };
 
 const b64u = (s: string) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -143,14 +155,15 @@ export async function signCommand(c: UpdCommand): Promise<string | null> {
   return sig ? `${msg}.${sig}` : null;
 }
 
-export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string }; check_now?: boolean },
+export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string }; check_now?: boolean; rollout?: RolloutCommand | null },
   controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
-  if (!p.desired && !p.request && !p.check_now) return null;
+  if (!p.desired && !p.request && !p.check_now && !p.rollout) return null;
   return {
     v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: p.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
     ...(p.desired ? { desired: { ...p.desired } } : {}),
     ...(p.request ? { request: { id: p.request.id, component: p.request.component, version: p.request.version } } : {}),
     ...(p.check_now === true ? { check_now: true as const } : {}),
+    ...(p.rollout ? { rollout: { ...p.rollout } } : {}),
   };
 }
 
@@ -170,7 +183,9 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
     // check_now, even when it lags the channel it is on now. nudgeFor never throws: a nudge problem never costs the rest.
     const toOther = des?.desired?.channel !== undefined && !NUDGE_CHANNELS.includes(des.desired.channel);
     const checkNow = !toOther && await nudgeFor(controllerId, sw, nowMs);
-    const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined, check_now: checkNow }, controllerId, license.id, Math.floor(nowMs / 1000));
+    // STAGE-1: a hold or phase 0 for the staged stable release; rolloutCommandFor never throws
+    const rollout = await rolloutCommandFor(license, sw, nowMs);
+    const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined, check_now: checkNow, rollout }, controllerId, license.id, Math.floor(nowMs / 1000));
     return cmd ? await signCommand(cmd) : null;
   } catch {
     return null;

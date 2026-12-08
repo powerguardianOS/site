@@ -9,6 +9,7 @@ import CustomerPage from '../sections/customer';
 import FeedbackPage from '../sections/feedback';
 import LicensesPage from '../sections/licenses';
 import NewLicensePage from '../sections/new-license';
+import RolloutPage from '../sections/rollout';
 import TenantsPage from '../sections/tenants';
 import TestersPage from '../sections/testers';
 
@@ -39,6 +40,7 @@ export default async function AdminPage({ params, searchParams }: {
       case 'licenses': return <LicensesPage searchParams={query} />;
       case 'tenants': return <TenantsPage searchParams={query} />;
       case 'testers': return <TestersPage />;
+      case 'rollout': return <RolloutPage />;
       case 'feedback': return <FeedbackPage searchParams={query} />;
     }
   } else if (a === 'licenses' && b === 'new') {

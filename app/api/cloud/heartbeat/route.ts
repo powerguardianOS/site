@@ -11,6 +11,7 @@ import type { SiteDevice, SiteStatus } from '@/app/lib/site-status';
 import { privateLan } from '@/app/lib/site-summary';
 import { CONTACT_EMAIL } from '@/app/lib/contact';
 import { commandForBeat, parseSoftware } from '@/app/lib/updates';
+import { recordRolloutBeat } from '@/app/lib/rollout';
 
 const MAX_BODY = 64 * 1024;
 const MAX_DEVICES = 200;
@@ -126,6 +127,8 @@ export async function POST(request: Request) {
   if (!(await putSiteStatus(license.id, status))) {
     return Response.json({ error: 'storage error' }, { status: 502 });
   }
+  // STAGE-1: count this controller's part in the staged stable release (and pause it when too many fail). Never fails the beat.
+  if (d.kind === 'holder' && controllerId && software?.rollout) await recordRolloutBeat(controllerId, status.site_name, status.controller_version, software, received);
   const lease = d.kind === 'holder' ? await leaseFor(license, controllerId ?? '', d.leaseUntil, 'licensed', now) : null;
   // CLOUD-UPD: what an owner/admin asked from PG Cloud, signed fresh for this holder (bound to its controller id + site).
   const command = d.kind === 'holder' && controllerId ? await commandForBeat(license, controllerId, software, received) : null;
