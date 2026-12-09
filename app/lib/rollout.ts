@@ -196,6 +196,20 @@ export async function getHold(): Promise<Hold | null> {
   } catch { return null; }
 }
 
+// Like getHold, but tells a missing hold from one that does not read cleanly (broken JSON, v !== 1, a bad version, held
+// not a boolean, delay_s not a number). For a caller that must fail closed (the Stable nudge): 'corrupt' is never
+// "no hold". getHold (and so rolloutCommandFor and the admin screen) keeps its lenient reading.
+export async function holdState(): Promise<'none' | 'corrupt' | Hold> {
+  const raw = await kvGet(HOLD_KEY);
+  if (raw === null || raw === undefined) return 'none';
+  try {
+    const o = JSON.parse(raw) as unknown;
+    if (!isObj(o) || o.v !== 1 || typeof o.version !== 'string' || !VERSION_RE.test(o.version) || typeof o.held !== 'boolean') return 'corrupt';
+    if (o.delay_s !== undefined && (typeof o.delay_s !== 'number' || !Number.isFinite(o.delay_s))) return 'corrupt';
+    return (await getHold()) ?? 'corrupt';
+  } catch { return 'corrupt'; }
+}
+
 // Writes the hold to the update server's rollout-hold.json (worker, Bearer HOLD_TOKEN). false = not written (no token
 // yet, or the server said no): the controllers that beat still get it through their heartbeat command.
 async function pushHold(h: Hold): Promise<boolean> {

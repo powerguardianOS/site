@@ -186,6 +186,14 @@ check('resumed with delay_s 2 days: phase 1 not open now', !(await nudgeFor(awai
 check('…phase 1 open after the delay', await nudgeFor(await idIn(P1), st(), clock + (2 * D) * 1000));
 check('…phase 2 not at +3 days (shifted to +5)', !(await nudgeFor(await idIn(P2), st(), clock + (3 * D + 60) * 1000)));
 check('…phase 2 at +5 days', await nudgeFor(await idIn(P2), st(), clock + (5 * D + 60) * 1000));
+put(HOLD, '{kapot');
+check('a hold record that is broken JSON → nobody nudged (fail closed)', !(await nudgeFor(await idIn(P1), st(), clock)) && !(await nudgeFor(await idIn(P3), st(), clock, true)));
+put(HOLD, { v: 1, version: VER, held: 'true', since: T0, delay_s: 0 });
+check('a hold with held:"true" (a string) → nobody nudged', !(await nudgeFor(await idIn(P1), st(), clock)));
+put(HOLD, { v: 1, version: VER, held: false, since: T0, delay_s: '0' });
+check('a hold with delay_s as a string → nobody nudged', !(await nudgeFor(await idIn(P1), st(), clock)));
+put(HOLD, { v: 2, version: VER, held: false, since: T0, delay_s: 0 });
+check('a hold with v:2 → nobody nudged', !(await nudgeFor(await idIn(P1), st(), clock)));
 noHold();
 const lim = await idIn(P1);
 check('30-minute limit holds on Stable too: first nudged', await nudgeFor(lim, st(), clock));
@@ -276,6 +284,19 @@ check('…and no nudge was spent on it (KV untouched)', !kv.has('updnudge:' + CM
 await putDesired(MOVE.id, { seq: 5, desired: { channel: 'test' }, claimed_by: CM, at: Date.now() });
 hb = await beat(MOVE, CM, raw());
 const mt = await verifyCmd(hb.command);
+// a command that keeps a Stable controller on Stable (desired.channel 'stable', e.g. auto-update changed) is no move
+const CKI = await idIn(P1), CKO = await idIn(P3);
+const KIN = lic('nudge-keep-in', 'nina@n.test', { site_name: 'Keep in', claimed_by: CKI });
+const KOUT = lic('nudge-keep-out', 'nina@n.test', { site_name: 'Keep out', claimed_by: CKO });
+seed(KIN, KOUT);
+await beat(KIN, CKI, raw({ channel: 'stable' })); await beat(KOUT, CKO, raw({ channel: 'stable' }));
+for (const id of [CKI, CKO]) { kv.delete('updnudge:' + id); kvExp.delete('updnudge:' + id); }
+await putDesired(KIN.id, { seq: 4, desired: { channel: 'stable', auto_update: true }, claimed_by: CKI, at: Date.now() });
+await putDesired(KOUT.id, { seq: 4, desired: { channel: 'stable', auto_update: true }, claimed_by: CKO, at: Date.now() });
+const kin = await verifyCmd((await beat(KIN, CKI, raw({ channel: 'stable' }))).command);
+const kout = await verifyCmd((await beat(KOUT, CKO, raw({ channel: 'stable' }))).command);
+check('Stable controller, desired.channel stable, group in the open phase → desired + check_now', !!kin && (kin.desired as { channel?: string })?.channel === 'stable' && kin.check_now === true);
+check('Stable controller, desired.channel stable, group outside the open phase → desired, no check_now', !!kout && (kout.desired as { channel?: string })?.channel === 'stable' && !('check_now' in kout));
 check('a move to Test while lagging may still carry check_now', !!mt && (mt.desired as { channel?: string })?.channel === 'test' && mt.check_now === true);
 
 done();

@@ -22,7 +22,7 @@
 // rate-limits nudges. A wrong or tampered answer here can at worst cause one extra update check per controller per
 // 30 minutes; it can never make a controller install anything.
 import { kvGet, kvPut, localOnlyBase } from '@/app/lib/kv';
-import { currentRelease, getHold, type Release } from '@/app/lib/rollout';
+import { currentRelease, holdState, type Release } from '@/app/lib/rollout';
 import type { Software, UpdChannel } from '@/app/lib/updates-view';
 
 // The channels nudged on their (unsigned) latest.json. Stable is nudged only through the signed staged release below,
@@ -124,8 +124,9 @@ export function groupOpen(r: Release, delayS: number, nowS: number, group: numbe
 async function stableTarget(controllerId: string, early: boolean, nowMs: number): Promise<string> {
   const rel = await currentRelease(nowMs); // signed, with a valid rollout block, else null
   if (!rel) return '';
-  const hold = await getHold();
-  const mine = hold && hold.version === rel.version ? hold : null; // a hold of an older release says nothing about this one
+  const hold = await holdState();
+  if (hold === 'corrupt') return ''; // a hold record that does not read is never "no hold"
+  const mine = hold !== 'none' && hold.version === rel.version ? hold : null; // a hold of an older release says nothing about this one
   if (mine?.held) return '';
   if (rel.mode === 'immediate') return rel.version;
   if (rel.mode !== 'staged') return '';
