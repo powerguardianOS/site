@@ -179,12 +179,13 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
     if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw))) { await dropRequest(license.id, req.id); req = null; }
     if (des && (des.claimed_by !== controllerId || !sw.cloud_allowed || sw.applied_seq >= des.seq)) { await dropDesired(license.id, des.seq); des = null; }
     if (req && requestExpired(req, sw, nowMs)) req = null; // kept for the page ("Request expired"), not sent
-    // Never nudge into a channel that is not nudged (Stable): a command that moves the controller there carries no
+    // Never nudge into another channel's release (a move to Stable): a command that moves the controller there carries no
     // check_now, even when it lags the channel it is on now. nudgeFor never throws: a nudge problem never costs the rest.
-    const toOther = des?.desired?.channel !== undefined && !NUDGE_CHANNELS.includes(des.desired.channel);
-    const checkNow = !toOther && await nudgeFor(controllerId, sw, nowMs);
-    // STAGE-1: a hold or phase 0 for the staged stable release; rolloutCommandFor never throws
+    const toOther = des?.desired?.channel !== undefined && des.desired.channel !== sw.channel && !NUDGE_CHANNELS.includes(des.desired.channel);
+    // STAGE-1: a hold or phase 0 for the staged stable release; rolloutCommandFor never throws. Its phase-0 word is
+    // the only thing that lets nudgeFor nudge a Stable controller outside the open phase.
     const rollout = await rolloutCommandFor(license, sw, nowMs);
+    const checkNow = !toOther && await nudgeFor(controllerId, sw, nowMs, rollout?.early === true);
     const cmd = buildCommand({ seq: des?.seq ?? sw.applied_seq, desired: des?.desired, request: req ?? undefined, check_now: checkNow, rollout }, controllerId, license.id, Math.floor(nowMs / 1000));
     return cmd ? await signCommand(cmd) : null;
   } catch {

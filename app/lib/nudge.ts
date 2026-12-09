@@ -1,24 +1,33 @@
 // UPD-NUDGE: a controller sees a new release up to 6 hours late (it checks its update channel every 6 h). The cloud
 // already answers its heartbeat every minute, so when a controller reports that it lags the newest version of its
 // channel, the signed update command in the reply (app/lib/updates.ts) carries `check_now: true` and the controller runs
-// its normal update check now. That is all a nudge does: the controller still verifies the release itself and its own
-// gates, maintenance window and auto-update setting decide. It honours a nudge at most once per 30 minutes.
+// its normal update check now. That is all a nudge does: it carries no version and installs nothing. The controller
+// still fetches and verifies the release itself, and its own gates (the STAGE-1 rollout rule, hold, maintenance window,
+// auto-update setting) decide. It honours a nudge at most once per 30 minutes.
 //
 // Rules (fail closed: any doubt or error = no nudge):
-//   - only the channels in NUDGE_CHANNELS. Never `stable` until STAGE-1 (staged rollout, planning/stage-1/DESIGN.md §7)
-//     exists: a nudge on stable would make every controller pick up a release at once (tests pin this);
-//   - only a controller that understands check_now (NUDGE_MIN_CONTROLLER; an older one would log a bad command);
+//   - only a controller with cloud updates allowed that understands check_now (NUDGE_MIN_CONTROLLER);
 //   - only when its version is strictly older than the channel's newest, and it has not seen that version yet;
-//   - at most one nudge per controller per NUDGE_GAP_S (KV), also across edge isolates.
+//   - at most one nudge per controller per NUDGE_GAP_S (KV updnudge:<id>), also across edge isolates;
+//   - Test/Beta (NUDGE_CHANNELS): the newest version from <update server>/<channel>/latest.json;
+//   - Stable (STAGE-1 N5, planning/stage-1/DESIGN.md §7): the newest version only from the SIGNED manifest
+//     (currentRelease, app/lib/rollout.ts); no release, no rollout block or a bad signature = nobody. A hold of that
+//     version = nobody. mode 'immediate': like Beta. mode 'staged': only a controller whose group (the same hash as the
+//     controller's rolloutGroup, Go, byte for byte) is inside the phase that is open now (the schedule shifted by the
+//     hold's delay_s, the same rule as rolloutDecide), or a phase-0 site (rolloutCommandFor said early). So a nudge on
+//     Stable only ever removes the wait for a controller the rollout rule already lets go; it never widens a rollout.
 //
-// The channel's newest version comes from <update server>/<channel>/latest.json, read here WITHOUT checking the release
-// signature. That is acceptable only because a nudge carries no version and installs nothing: the controller fetches and
-// verifies the manifest itself, and rate-limits nudges. A wrong or tampered answer here can at worst cause one extra
-// update check per controller per 30 minutes; it can never make a controller install anything.
+// The Test/Beta latest.json is read here WITHOUT checking the release signature. That is acceptable only because a
+// nudge carries no version and installs nothing: the controller fetches and verifies the manifest itself, and
+// rate-limits nudges. A wrong or tampered answer here can at worst cause one extra update check per controller per
+// 30 minutes; it can never make a controller install anything.
 import { kvGet, kvPut, localOnlyBase } from '@/app/lib/kv';
+import { currentRelease, getHold, type Release } from '@/app/lib/rollout';
 import type { Software, UpdChannel } from '@/app/lib/updates-view';
 
-export const NUDGE_CHANNELS: readonly UpdChannel[] = ['test', 'beta']; // never 'stable' before STAGE-1
+// The channels nudged on their (unsigned) latest.json. Stable is nudged only through the signed staged release below,
+// never through this list (tests pin it), and a command that moves a controller to Stable carries no check_now.
+export const NUDGE_CHANNELS: readonly UpdChannel[] = ['test', 'beta'];
 export const NUDGE_GAP_S = 30 * 60;
 export const NUDGE_MIN_CONTROLLER = '0.1.128'; // the first controller that accepts a command with only check_now
 const LATEST_TTL_MS = 5 * 60_000;
@@ -91,16 +100,52 @@ export function latestOnChannel(channel: UpdChannel, nowMs = Date.now()): Promis
   return entry.p;
 }
 
+// The controller's rollout group for a version, 1..100: exactly controller/rollout_stage.go rolloutGroup
+// (1 + big-endian uint64 of sha256("pg-rollout/v1\n" + id + "\n" + version)[0:8] mod 100). Without BigInt (ES2017):
+// (hi * 2^32 + lo) mod 100 = ((hi mod 100) * 96 + lo mod 100) mod 100, all exact in a double.
+export async function rolloutGroup(controllerId: string, version: string): Promise<number> {
+  const h = new DataView(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`pg-rollout/v1\n${controllerId}\n${version}`)));
+  return 1 + (((h.getUint32(0) % 100) * 96 + (h.getUint32(4) % 100)) % 100);
+}
+
+// Whether the staged schedule (shifted by delayS) lets this group go at nowS: the same walk as Go rolloutDecide (phases
+// by time, the first one that reaches the group decides; never before `published`). For a schedule that only grows this
+// is group <= openPhase(r, delayS, nowS).pct; for an odd one it stays exactly what the controller will decide.
+export function groupOpen(r: Release, delayS: number, nowS: number, group: number): boolean {
+  const now = Math.max(nowS, r.published);
+  for (const p of [...r.phases].sort((a, b) => a.at - b.at)) {
+    if (p.pct < group) continue;
+    return p.at + delayS <= now;
+  }
+  return false;
+}
+
+// The Stable version a controller may be nudged towards now, or '' (nobody / not this one). Throws are the caller's.
+async function stableTarget(controllerId: string, early: boolean, nowMs: number): Promise<string> {
+  const rel = await currentRelease(nowMs); // signed, with a valid rollout block, else null
+  if (!rel) return '';
+  const hold = await getHold();
+  const mine = hold && hold.version === rel.version ? hold : null; // a hold of an older release says nothing about this one
+  if (mine?.held) return '';
+  if (rel.mode === 'immediate') return rel.version;
+  if (rel.mode !== 'staged') return '';
+  if (early) return rel.version; // phase 0, only as rolloutCommandFor decided it (never while held or delayed)
+  const group = await rolloutGroup(controllerId, rel.version);
+  return groupOpen(rel, mine?.delay_s ?? 0, Math.floor(nowMs / 1000), group) ? rel.version : '';
+}
+
 const nudgeKey = (controllerId: string) => `updnudge:${controllerId}`;
 
-// Whether this beat's command should say check_now. Never throws; any error = false.
-export async function nudgeFor(controllerId: string, sw: Software | null, nowMs = Date.now()): Promise<boolean> {
+// Whether this beat's command should say check_now. `early` = this beat's rollout command says phase 0 (the result of
+// rolloutCommandFor for the controller's licence; only that decides phase 0). Never throws; any error = false.
+export async function nudgeFor(controllerId: string, sw: Software | null, nowMs = Date.now(), early = false): Promise<boolean> {
   try {
     if (!sw || !sw.cloud_allowed || !/^[0-9a-f]{32,64}$/.test(controllerId)) return false;
-    if (!NUDGE_CHANNELS.includes(sw.channel as UpdChannel)) return false;
+    const stable = sw.channel === 'stable';
+    if (!stable && !NUDGE_CHANNELS.includes(sw.channel as UpdChannel)) return false;
     const cur = sw.controller.version;
     if (!VERSION_RE.test(cur) || versionOlder(cur, NUDGE_MIN_CONTROLLER)) return false;
-    const latest = await latestOnChannel(sw.channel as UpdChannel, nowMs);
+    const latest = stable ? await stableTarget(controllerId, early === true, nowMs) : await latestOnChannel(sw.channel as UpdChannel, nowMs);
     if (!versionOlder(cur, latest)) return false;                                 // up to date, newer, or unknown
     if (sw.controller.latest && !versionOlder(sw.controller.latest, latest)) return false; // it has seen it already
     if (await kvGet(nudgeKey(controllerId))) return false;                         // nudged less than 30 min ago

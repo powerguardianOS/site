@@ -1,9 +1,12 @@
-// UPD-NUDGE (site side): the heartbeat command says check_now to a controller that lags its Test/Beta channel, never on
-// Stable (until STAGE-1), at most once per 30 minutes per controller, and never on any doubt (fail closed).
+// UPD-NUDGE (site side): the heartbeat command says check_now to a controller that lags its Test/Beta channel, and on
+// Stable (STAGE-1 N5) only towards the signed release, only for a group inside the open phase (or phase 0), never during
+// a hold; at most once per 30 minutes per controller, and never on any doubt (fail closed).
 // Run: npx tsx tests/nudge.test.mts      (KV_BACKEND=d1: the same against D1)
 import { kv, kvExp, get, put, seed, lic, check, done, PUBKEY } from './harness.mts';
 
 const { nudgeFor, versionOlder, latestOnChannel, NUDGE_CHANNELS, NUDGE_GAP_S, NUDGE_MIN_CONTROLLER } = await import('../app/lib/nudge.ts');
+const { rolloutGroup, groupOpen } = await import('../app/lib/nudge.ts');
+const { forgetRelease } = await import('../app/lib/rollout.ts');
 const { parseSoftware, putDesired, UPD_PREFIX } = await import('../app/lib/updates.ts');
 const { POST: heartbeat } = await import('../app/api/cloud/heartbeat/route.ts');
 
@@ -11,6 +14,7 @@ const { POST: heartbeat } = await import('../app/api/cloud/heartbeat/route.ts');
 const UPD = 'https://updates.powerguardian.cloud/';
 type Answer = { status?: number; body?: string; throws?: boolean; slow?: boolean };
 const answers: Record<string, Answer> = {};
+const stableFiles: Record<string, string | Uint8Array> = {}; // stable/latest.json and stable/latest.json.sig
 const asked: string[] = [];
 let kvPutFails = false;
 const harnessFetch = globalThis.fetch;
@@ -19,6 +23,7 @@ globalThis.fetch = (async (url: string | URL | Request, init: RequestInit = {}) 
   if (u.startsWith(UPD)) {
     const ch = u.slice(UPD.length).split('/')[0];
     asked.push(u.slice(UPD.length));
+    if (ch === 'stable') { const f = stableFiles[u.slice(UPD.length)]; return f === undefined ? new Response('', { status: 404 }) : new Response(f); }
     const a = answers[ch] ?? { status: 404, body: '' };
     if (a.throws) throw new TypeError('network down');
     if (a.slow) return new Promise((_, rej) => init.signal?.addEventListener('abort', () => rej(new Error('aborted'))));
@@ -45,14 +50,12 @@ check('equal and newer are not older', !versionOlder('0.1.130', '0.1.130') && !v
 check('garbage on either side → never older', ['', 'dev', '0.1', '0.1.130-rc.1', 'v0.1.130', '0.1.130 ', '1.2.3.4', 5, null, undefined]
   .every((g) => !versionOlder(g, '0.1.130') && !versionOlder('0.1.1', g)));
 
-console.log('\nnever on Stable (until STAGE-1, planning/stage-1/DESIGN.md §7)');
+console.log('\nthe channel list: Test/Beta on their latest.json; Stable only through the signed release');
 check('NUDGE_CHANNELS is exactly test + beta', JSON.stringify([...NUDGE_CHANNELS].sort()) === '["beta","test"]' && !(NUDGE_CHANNELS as string[]).includes('stable'));
-setLatest('stable', { body: manifest('9.9.9', 'stable') });
 setLatest('beta', { body: manifest('0.1.130', 'beta') });
 setLatest('test', { body: manifest('0.1.131', 'test') });
 asked.length = 0;
-check('a Stable controller far behind is never nudged', !(await nudgeFor(cid(), sw({ channel: 'stable', controller: { version: '0.1.128', latest: '0.1.128' } }), clock)));
-check('…and Stable\'s latest.json is not even asked', !asked.some((a) => a.startsWith('stable/')));
+check('a Stable controller far behind, no signed release on the server → never nudged', !(await nudgeFor(cid(), sw({ channel: 'stable', controller: { version: '0.1.128', latest: '0.1.128' } }), clock)));
 
 console.log('\nTest/Beta: lagging → nudged; otherwise not');
 check('Beta 0.1.128 with 0.1.130 out → nudged', await nudgeFor(cid(), sw(), clock));
@@ -116,6 +119,101 @@ if (process.env.KV_BACKEND === 'kv') {
   kvPutFails = false;
 }
 
+console.log('\nStable (STAGE-1 N5): the group hash is the controller\'s, byte for byte');
+// computed with the Go rolloutGroup of controller/rollout_stage.go (go run, same formula)
+const GO: [string, string, number][] = [
+  ['0000000000000000000000000000000000000000000000000000000000000001', '0.1.130', 75],
+  ['b136fb5aa0c4e1f2d3a4b5c6d7e8f90112233445566778899aabbccddeeff00', '0.1.130', 12],
+  ['ffffffffffffffffffffffffffffffff', '0.1.131', 58],
+  ['0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '1.2.3', 17],
+];
+for (const [id, v, g] of GO) check(`rolloutGroup(${id.slice(0, 8)}…, ${v}) = ${g} (Go)`, (await rolloutGroup(id, v)) === g);
+
+// the release: signed with a throw-away RSA key; the cloud has only the public half
+const rsa = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']) as CryptoKeyPair;
+const spki = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('spki', rsa.publicKey))));
+const PEM = `-----BEGIN PUBLIC KEY-----\n${spki.match(/.{1,64}/g)!.join('\n')}\n-----END PUBLIC KEY-----\n`;
+process.env.PG_RELEASE_PUBKEY = PEM;
+const VER = '0.1.130';
+const T0 = Math.floor(clock / 1000);
+const D = 86_400;
+const stagedM = (o: Record<string, unknown> = {}) => ({ channel: 'stable', version: VER, artifacts: {}, rollout: { v: 1, mode: 'staged', published: T0 - 3600, urgent: false,
+  phases: [{ pct: 5, at: T0 - 3600 }, { pct: 25, at: T0 + 3 * D }, { pct: 100, at: T0 + 7 * D }] }, ...o });
+async function release(m: unknown, how: 'ok' | 'nosig' | 'tamper' = 'ok') {
+  const text = JSON.stringify(m);
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', rsa.privateKey, new TextEncoder().encode(text)));
+  stableFiles['stable/latest.json'] = how === 'tamper' ? text.replace('"pct":5', '"pct":99') : text;
+  if (how === 'nosig') delete stableFiles['stable/latest.json.sig']; else stableFiles['stable/latest.json.sig'] = sig;
+  forgetRelease();
+}
+const HOLD = 'rollout:hold:stable';
+const setHold = (version: string, held: boolean, delay_s = 0) => put(HOLD, { v: 1, version, held, since: T0, delay_s, reason: 'test', by: 'admin', resumed_at: 0, resume_f: 0, file: true });
+const noHold = () => { kv.delete(HOLD); kvExp.delete(HOLD); };
+// a fresh controller id whose group for VER satisfies `ok`
+let sn = 0;
+async function idIn(ok: (g: number) => boolean): Promise<string> {
+  for (;;) { const id = (++sn).toString(16).padStart(64, 'c'); if (ok(await rolloutGroup(id, VER))) return id; }
+}
+const st = (o: Record<string, unknown> = {}) => sw({ channel: 'stable', controller: { version: '0.1.128', latest: '0.1.128' }, ...o });
+const P1 = (g: number) => g <= 5, P2 = (g: number) => g > 5 && g <= 25, P3 = (g: number) => g > 25;
+
+console.log('\nStable staged: only the open phase');
+await release(stagedM());
+noHold();
+asked.length = 0;
+check('group inside phase 1 (<= 5 %), lagging → nudged', await nudgeFor(await idIn(P1), st(), clock));
+check('…from the signed manifest (latest.json + .sig asked)', asked.includes('stable/latest.json') && asked.includes('stable/latest.json.sig'));
+check('group in phase 2 (not open yet) → not nudged', !(await nudgeFor(await idIn(P2), st(), clock)));
+check('group in phase 3 → not nudged', !(await nudgeFor(await idIn(P3), st(), clock)));
+check('phase 2 open (+3 days) → that group nudged', await nudgeFor(await idIn(P2), st(), clock + (3 * D + 60) * 1000));
+check('…phase 3 still not', !(await nudgeFor(await idIn(P3), st(), clock + (3 * D + 60) * 1000)));
+check('everyone open (+7 days) → phase-3 group nudged', await nudgeFor(await idIn(P3), st(), clock + (7 * D + 60) * 1000));
+check('it has seen the release already (latest = release) → not nudged', !(await nudgeFor(await idIn(P1), st({ controller: { version: '0.1.128', latest: VER, available: true } }), clock)));
+check('equal / newer version → not nudged', !(await nudgeFor(await idIn(P1), st({ controller: { version: VER, latest: VER } }), clock)) && !(await nudgeFor(await idIn(P1), st({ controller: { version: '0.1.131', latest: '0.1.131' } }), clock)));
+check(`older than ${NUDGE_MIN_CONTROLLER} / cloud updates off → not nudged`, !(await nudgeFor(await idIn(P1), st({ controller: { version: '0.1.127', latest: '0.1.127' } }), clock)) && !(await nudgeFor(await idIn(P1), st({ cloud_allowed: false }), clock)));
+check('groupOpen walks phases by time, like Go (an unsorted schedule)', groupOpen({ version: VER, published: 0, mode: 'staged', urgent: false, phases: [{ pct: 100, at: 200 }, { pct: 10, at: 100 }] }, 0, 150, 10) && !groupOpen({ version: VER, published: 0, mode: 'staged', urgent: false, phases: [{ pct: 100, at: 200 }, { pct: 10, at: 100 }] }, 0, 150, 11));
+
+console.log('\nStable: phase 0 and the hold');
+check('phase 0 (early from rolloutCommandFor), group in phase 3 → nudged', await nudgeFor(await idIn(P3), st(), clock, true));
+setHold(VER, true);
+check('hold of the release → phase-1 group not nudged', !(await nudgeFor(await idIn(P1), st(), clock)));
+check('hold of the release → phase 0 not nudged either', !(await nudgeFor(await idIn(P3), st(), clock, true)));
+check('hold of the release → not even at +7 days', !(await nudgeFor(await idIn(P3), st(), clock + (8 * D) * 1000)));
+setHold('0.1.129', true);
+check('a hold of an older release says nothing about this one → phase-1 group nudged', await nudgeFor(await idIn(P1), st(), clock));
+setHold(VER, false, 2 * D);
+check('resumed with delay_s 2 days: phase 1 not open now', !(await nudgeFor(await idIn(P1), st(), clock)));
+check('…phase 1 open after the delay', await nudgeFor(await idIn(P1), st(), clock + (2 * D) * 1000));
+check('…phase 2 not at +3 days (shifted to +5)', !(await nudgeFor(await idIn(P2), st(), clock + (3 * D + 60) * 1000)));
+check('…phase 2 at +5 days', await nudgeFor(await idIn(P2), st(), clock + (5 * D + 60) * 1000));
+noHold();
+const lim = await idIn(P1);
+check('30-minute limit holds on Stable too: first nudged', await nudgeFor(lim, st(), clock));
+check('…the next beat not', !(await nudgeFor(lim, st(), clock + 60_000)));
+
+console.log('\nStable immediate: like Beta, unless held');
+await release(stagedM({ rollout: { v: 1, mode: 'immediate', published: T0, urgent: true, phases: [{ pct: 100, at: T0 }] } }));
+check('immediate release, phase-3 group lagging → nudged', await nudgeFor(await idIn(P3), st(), clock));
+setHold(VER, true);
+check('immediate release held → not nudged', !(await nudgeFor(await idIn(P3), st(), clock)));
+noHold();
+
+console.log('\nStable: no trustworthy release → nobody');
+const noRelease: [string, () => Promise<void>][] = [
+  ['no latest.json (404)', async () => { delete stableFiles['stable/latest.json']; delete stableFiles['stable/latest.json.sig']; forgetRelease(); }],
+  ['no .sig', () => release(stagedM(), 'nosig')],
+  ['a tampered manifest (signature does not fit)', () => release(stagedM(), 'tamper')],
+  ['no rollout block', () => release({ ...stagedM(), rollout: undefined })],
+  ['a rollout block that does not read (pct 500)', () => release(stagedM({ rollout: { v: 1, mode: 'staged', published: T0, urgent: false, phases: [{ pct: 500, at: T0 - 10 }] } }))],
+  ['no release key on the cloud', async () => { process.env.PG_RELEASE_PUBKEY = ''; await release(stagedM()); }],
+];
+for (const [name, set] of noRelease) {
+  await set();
+  check(`${name} → phase-1 group not nudged, phase 0 neither`, !(await nudgeFor(await idIn(P1), st(), clock)) && !(await nudgeFor(await idIn(P1), st(), clock, true)));
+}
+process.env.PG_RELEASE_PUBKEY = PEM;
+await release(stagedM());
+
 console.log('\nover the heartbeat');
 const SITE = 'https://powerguardian.cloud';
 const unb = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
@@ -127,10 +225,12 @@ async function verifyCmd(token: unknown): Promise<Cmd | null> {
   if (!(await crypto.subtle.verify({ name: 'Ed25519' }, key, unb(token.slice(i + 1)), new TextEncoder().encode(token.slice(0, i))))) return null;
   return JSON.parse(new TextDecoder().decode(unb(token.slice(UPD_PREFIX.length, i))));
 }
-const CB = 'b'.repeat(64), CS = 'f'.repeat(64);
+const CB = 'b'.repeat(64), CS = await idIn(P3), CF = await idIn(P3), CI = await idIn(P1);
 const BETA = lic('nudge-beta', 'nina@n.test', { site_name: 'Beta box', claimed_by: CB });
 const STABLE = lic('nudge-stable', 'nina@n.test', { site_name: 'Stable box', claimed_by: CS });
-seed(BETA, STABLE);
+const FOUNDER = lic('nudge-founder', 'admin@powerguardian.cloud', { plan: 'founder', site_name: 'Roy HQ', claimed_by: CF });
+const INPHASE = lic('nudge-inphase', 'nina@n.test', { site_name: 'Early group', claimed_by: CI });
+seed(BETA, STABLE, FOUNDER, INPHASE);
 const beat = async (lc: ReturnType<typeof lic>, cid: string, software: unknown) => {
   const s = get('sitestatus:' + lc.id); if (s) { s.received_at -= 60_000; put('sitestatus:' + lc.id, s); }
   const r = await heartbeat(new Request(SITE + '/api/cloud/heartbeat', { method: 'POST', headers: { authorization: 'Bearer ' + lc.token, 'content-type': 'application/json' },
@@ -148,7 +248,19 @@ check('…bound to it, nothing else in it (no desired, no request), seq = its ap
 hb = await beat(BETA, CB, raw());
 check('the next beat: no command (30-minute gap)', hb.status === 200 && !('command' in hb));
 hb = await beat(STABLE, CS, raw({ channel: 'stable' }));
-check('a Stable controller behind: no command', hb.status === 200 && !('command' in hb));
+check('a Stable controller behind, its group not in the open phase: no command', hb.status === 200 && !('command' in hb));
+hb = await beat(INPHASE, CI, raw({ channel: 'stable' }));
+const ci = await verifyCmd(hb.command);
+check('a Stable controller behind, its group in the open phase: check_now, no version, no desired/request', !!ci && ci.check_now === true && !('desired' in ci) && !('request' in ci) && !('version' in ci) && ci.rollout === undefined);
+hb = await beat(FOUNDER, CF, raw({ channel: 'stable' }));
+const cf = await verifyCmd(hb.command);
+check('ADMIN_EMAIL\'s founder site (phase 0), group outside the phase: check_now + rollout.early', !!cf && cf.check_now === true && (cf.rollout as { early?: boolean })?.early === true);
+setHold(VER, true);
+kv.delete('updnudge:' + CF); kvExp.delete('updnudge:' + CF); kv.delete('updnudge:' + CI); kvExp.delete('updnudge:' + CI);
+const ch1 = await verifyCmd((await beat(FOUNDER, CF, raw({ channel: 'stable' }))).command);
+const ch2 = await verifyCmd((await beat(INPHASE, CI, raw({ channel: 'stable' }))).command);
+check('during a hold: the founder and the in-phase site get the hold, no check_now', !!ch1 && !!ch2 && !('check_now' in ch1) && !('check_now' in ch2) && (ch1.rollout as { held?: boolean })?.held === true && (ch2.rollout as { held?: boolean })?.held === true);
+noHold();
 
 // never nudge into Stable: a command that moves a lagging Beta controller to Stable carries no check_now
 const CM = '9'.repeat(64);
