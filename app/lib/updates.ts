@@ -8,6 +8,10 @@
 //                                 iat/exp every beat, bound to the holder's controller id and this site's id.
 //                                 check_now (UPD-NUDGE, app/lib/nudge.ts): "run your normal update check now", for a
 //                                 controller that lags its Test/Beta channel; never on Stable before STAGE-1.
+//   UPD-SCHED S3 (contract v3): desired.update_window_days/_start/_end (the window, also "same window for all sites"),
+//                                 request.reschedule_at / request.skip_version (Reschedule / Cancel of the planned
+//                                 update; component + version name the plan). Only ever sent to a controller that
+//                                 reports software.window.days: an older one would read such a request as an install.
 // The controller decides everything else itself (channel allowed, latest version only, its update gate, signatures).
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
 import { signWithLeaseKey } from '@/app/lib/lease';
@@ -15,8 +19,8 @@ import { NUDGE_CHANNELS, nudgeFor } from '@/app/lib/nudge';
 import { rolloutCommandFor, type RolloutCommand } from '@/app/lib/rollout';
 import type { LicenseRecord } from '@/app/lib/license-db';
 import {
-  CHANNELS, COMPONENTS, JOB_FINAL, JOB_STATES, ROLLOUT_STATES,
-  type JobState, type RolloutState, type SoftwareRollout, type Pending, type Software, type SoftwareJob, type SoftwarePart, type UpdChannel, type UpdComponent,
+  CHANNELS, COMPONENTS, DAYS_RE, HHMM_RE, JOB_FINAL, JOB_STATES, ROLLOUT_STATES, daysOf, plansUpdates,
+  type DesiredChange, type JobState, type RolloutState, type SchedKind, type SoftwareRollout, type SoftwareSchedule, type Pending, type Software, type SoftwareJob, type SoftwarePart, type UpdChannel, type UpdComponent,
 } from '@/app/lib/updates-view';
 
 export const UPD_PREFIX = 'pgupd1.';
@@ -45,7 +49,20 @@ function job(v: unknown): SoftwareJob | null {
   if (!isObj(v)) return null;
   const id = typeof v.id === 'string' ? v.id.toLowerCase() : '';
   if (!ID_RE.test(id) || !isComponent(v.component) || typeof v.state !== 'string' || !(JOB_STATES as string[]).includes(v.state)) return null;
-  return { id, component: v.component, state: v.state as JobState, version: ver(v.version), message: str(v.message, 200), at: ts(v.at) };
+  const kind = v.kind === undefined ? 'install' : v.kind === 'reschedule' || v.kind === 'skip' ? v.kind : null;
+  if (!kind) return null;
+  return { id, component: v.component, state: v.state as JobState, version: ver(v.version), message: str(v.message, 200), at: ts(v.at), kind };
+}
+
+// software.schedule (UPD-SCHED S3): the planned update. Anything that does not fit is "nothing planned" (null).
+function scheduleReport(v: unknown): SoftwareSchedule | null {
+  if (!isObj(v)) return null;
+  const version = ver(v.version), at = ts(v.at), min = ts(v.min), max = ts(v.max);
+  if (!version || !at || !min || !max) return null;
+  return {
+    version, at, by: v.by === 'cloud' || v.by === 'local' ? v.by : '', moved_reason: str(v.moved_reason, 160),
+    os: v.os === true, security: v.security === true, held: v.held === true, phase_from: ts(v.phase_from), min, max,
+  };
 }
 
 // software.rollout: one staged stable release. Anything that does not fit is "no report" (null), never a guess.
@@ -66,6 +83,7 @@ export function parseSoftware(v: unknown): Software | null {
   const hhmm = (x: unknown) => (typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x) ? x : '');
   // IANA names only (Europe/Amsterdam, UTC); older builds may send a path (":/etc/localtime") or "Local" → ""
   const tz = w && typeof w.tz === 'string' && w.tz.length <= 64 && w.tz !== 'Local' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(w.tz) ? w.tz : '';
+  const days = w && typeof w.days === 'string' && daysOf(w.days) ? w.days : null; // UPD-SCHED: null = does not plan
   const seq = typeof v.applied_seq === 'number' && Number.isInteger(v.applied_seq) && v.applied_seq >= 0 ? Math.min(v.applied_seq, 2 ** 31) : 0;
   return {
     v: 1,
@@ -74,20 +92,23 @@ export function parseSoftware(v: unknown): Software | null {
     channel: isChannel(v.channel) ? v.channel : '',
     channels,
     auto_update: v.auto_update === true,
-    window: w ? { enabled: w.enabled === true, start: hhmm(w.start), end: hhmm(w.end), tz } : null,
+    window: w ? { enabled: w.enabled === true, start: hhmm(w.start), end: hhmm(w.end), tz, days } : null,
     cloud_allowed: v.cloud_allowed === true,
     checked_at: ts(v.checked_at),
     blocked: str(v.blocked, 160),
     job: job(v.job),
     applied_seq: seq,
     rollout: rolloutReport(v.rollout),
+    schedule: days !== null ? scheduleReport(v.schedule) : null,
   };
 }
 
+
 // ---- what was asked from here
 
-export type UpdRequest = { id: string; component: UpdComponent; version: string; by: string; at: number; claimed_by: string };
-export type UpdDesired = { seq: number; desired: { channel?: UpdChannel; auto_update?: boolean }; claimed_by: string; at: number };
+// kind: absent = an install; reschedule (with reschedule_at, unix) or skip = a change of the planned update.
+export type UpdRequest = { id: string; component: UpdComponent; version: string; by: string; at: number; claimed_by: string; kind?: SchedKind; reschedule_at?: number };
+export type UpdDesired = { seq: number; desired: DesiredChange; claimed_by: string; at: number };
 const reqKey = (licenseId: string) => `updreq:${licenseId}`;
 const desKey = (licenseId: string) => `upddes:${licenseId}`;
 
@@ -120,8 +141,10 @@ export function cmpVersion(a: string, b: string): number {
 
 // A request is done when the controller reports a job with its id as done/failed/refused, or already runs that version
 // (or newer) of that part.
-export function requestDone(r: Pick<UpdRequest, 'id' | 'component' | 'version'>, sw: Software): boolean {
+// A Reschedule / Cancel is also done when the plan it named is gone or is another version now.
+export function requestDone(r: Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind'>, sw: Software): boolean {
   if (sw.job && sw.job.id === r.id && JOB_FINAL.includes(sw.job.state)) return true;
+  if (r.kind && sw.schedule?.version !== r.version) return true;
   return !!sw[r.component].version && cmpVersion(sw[r.component].version, r.version) >= 0;
 }
 // Not picked up within 30 minutes (no job carries its id): no longer sent; the row says "Request expired · try again".
@@ -134,15 +157,18 @@ export function pendingOf(req: UpdRequest | null, des: UpdDesired | null, sw: So
   if (!req && !des) return null;
   return {
     ...(des ? { desired: { ...des.desired } } : {}),
-    ...(req ? { request: { id: req.id, component: req.component, version: req.version, at: req.at, ...(requestExpired(req, sw, now) ? { expired: true } : {}) } } : {}),
+    ...(req ? { request: {
+      id: req.id, component: req.component, version: req.version, at: req.at, ...(requestExpired(req, sw, now) ? { expired: true } : {}),
+      ...(req.kind ? { kind: req.kind } : {}), ...(req.kind === 'reschedule' ? { reschedule_at: req.reschedule_at } : {}),
+    } } : {}),
   };
 }
 
 export type UpdCommand = {
   v: 1; typ: 'upd';
   controller_id: string; site_id: string; seq: number; iat: number; exp: number;
-  desired?: { channel?: UpdChannel; auto_update?: boolean };
-  request?: { id: string; component: UpdComponent; version: string };
+  desired?: DesiredChange;
+  request?: CmdRequest;
   check_now?: true;
   rollout?: RolloutCommand; // STAGE-1: a hold / delay for one stable release, or phase 0 (early); the controller only ever narrows with it unless early is allowed
 };
@@ -155,13 +181,28 @@ export async function signCommand(c: UpdCommand): Promise<string | null> {
   return sig ? `${msg}.${sig}` : null;
 }
 
-export function buildCommand(p: { seq: number; desired?: UpdCommand['desired']; request?: { id: string; component: UpdComponent; version: string }; check_now?: boolean; rollout?: RolloutCommand | null },
+type CmdRequest = { id: string; component: UpdComponent; version: string; reschedule_at?: number; skip_version?: string };
+// The request as signed: an install, or (kind) reschedule_at / skip_version after the plan's component + version.
+function cmdRequest(r: Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind' | 'reschedule_at'>): CmdRequest {
+  return {
+    id: r.id, component: r.component, version: r.version,
+    ...(r.kind === 'reschedule' ? { reschedule_at: r.reschedule_at } : {}),
+    ...(r.kind === 'skip' ? { skip_version: r.version } : {}),
+  };
+}
+// The desired fields in the controller's order (channel, auto_update, then the window).
+function cmdDesired(d: DesiredChange): DesiredChange {
+  const keys = ['channel', 'auto_update', 'update_window_days', 'update_window_start', 'update_window_end'] as const;
+  return Object.fromEntries(keys.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) as DesiredChange;
+}
+
+export function buildCommand(p: { seq: number; desired?: DesiredChange; request?: Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind' | 'reschedule_at'>; check_now?: boolean; rollout?: RolloutCommand | null },
   controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
   if (!p.desired && !p.request && !p.check_now && !p.rollout) return null;
   return {
     v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: p.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
-    ...(p.desired ? { desired: { ...p.desired } } : {}),
-    ...(p.request ? { request: { id: p.request.id, component: p.request.component, version: p.request.version } } : {}),
+    ...(p.desired ? { desired: cmdDesired(p.desired) } : {}),
+    ...(p.request ? { request: cmdRequest(p.request) } : {}),
     ...(p.check_now === true ? { check_now: true as const } : {}),
     ...(p.rollout ? { rollout: { ...p.rollout } } : {}),
   };
@@ -176,7 +217,8 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
     if (!sw || !controllerId || license.claimed_by !== controllerId) return null;
     let [req, des] = await Promise.all([getRequest(license.id), getDesired(license.id)]);
     // asked for another controller (the licence moved since), or this controller turned cloud updates off
-    if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw))) { await dropRequest(license.id, req.id); req = null; }
+    // a Reschedule / Cancel never goes to a controller that does not plan: it would read it as an install
+    if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw) || (req.kind && !plansUpdates(sw)))) { await dropRequest(license.id, req.id); req = null; }
     if (des && (des.claimed_by !== controllerId || !sw.cloud_allowed || sw.applied_seq >= des.seq)) { await dropDesired(license.id, des.seq); des = null; }
     if (req && requestExpired(req, sw, nowMs)) req = null; // kept for the page ("Request expired"), not sent
     // Never nudge into another channel's release (a move to Stable): a command that moves the controller there carries no
@@ -197,14 +239,25 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
 
 export const newRequestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-export function nextDesired(des: UpdDesired | null, sw: Software, change: { channel?: UpdChannel; auto_update?: boolean }, claimedBy: string, now = Date.now()): UpdDesired {
+// The window as the controller checks it (validCloudWindow): days from the allow-list (Monday first, "" = every day),
+// start and end HH:MM, together and different. null = not a window.
+export function windowChange(v: { days: string; start: string; end: string }): DesiredChange | null {
+  if (typeof v.days !== 'string' || (v.days !== '' && !DAYS_RE.test(v.days)) || !daysOf(v.days)) return null;
+  if (!HHMM_RE.test(v.start) || !HHMM_RE.test(v.end) || v.start === v.end) return null;
+  return { update_window_days: v.days, update_window_start: v.start, update_window_end: v.end };
+}
+
+export function nextDesired(des: UpdDesired | null, sw: Software, change: DesiredChange, claimedBy: string, now = Date.now()): UpdDesired {
   const same = des && des.claimed_by === claimedBy ? des : null;
   // always above what the controller applied, also after the record is gone
   return { seq: Math.max(des?.seq ?? 0, sw.applied_seq) + 1, desired: { ...(same?.desired ?? {}), ...change }, claimed_by: claimedBy, at: now };
 }
 
-export function newRequest(req: { component: UpdComponent; version: string; by: string }, claimedBy: string, now = Date.now()): UpdRequest {
-  return { id: newRequestId(), component: req.component, version: req.version, by: req.by, at: now, claimed_by: claimedBy };
+export function newRequest(req: { component: UpdComponent; version: string; by: string; kind?: SchedKind; reschedule_at?: number }, claimedBy: string, now = Date.now()): UpdRequest {
+  return {
+    id: newRequestId(), component: req.component, version: req.version, by: req.by, at: now, claimed_by: claimedBy,
+    ...(req.kind ? { kind: req.kind } : {}), ...(req.kind === 'reschedule' ? { reschedule_at: req.reschedule_at } : {}),
+  };
 }
 
-export { isChannel, isComponent };
+export { isChannel, isComponent, plansUpdates };

@@ -1,5 +1,6 @@
 {
-  "_about": "CLOUD-UPD shared fixture, contract v2 (STAGE-1 N3: software.rollout, command rollout) (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command; command_with_check_now = the same command with check_now (UPD-NUDGE); command_check_now = a signed command with only check_now. The key is the RFC 8032 test vector 1 key: test only, never the real lease key. command_rollout = a command with only a rollout hold + delay; command_rollout_early = check_now + phase 0 (early).",
+  "_about": "CLOUD-UPD shared fixture, contract v3 (STAGE-1 N3: software.rollout, command rollout; UPD-SCHED S3: software.window.days, software.schedule, command_window, command_reschedule, command_skip) (controller and site test against the same bytes). software = a heartbeat body field; command = a signed heartbeat reply command; command_with_check_now = the same command with check_now (UPD-NUDGE); command_check_now = a signed command with only check_now. The key is the RFC 8032 test vector 1 key: test only, never the real lease key. command_rollout = a command with only a rollout hold + delay; command_rollout_early = check_now + phase 0 (early).",
+  "contract": 3,
   "software": {
     "v": 1,
     "controller": {
@@ -22,7 +23,8 @@
       "enabled": true,
       "start": "02:00",
       "end": "05:00",
-      "tz": "Europe/Amsterdam"
+      "tz": "Europe/Amsterdam",
+      "days": "tue,wed"
     },
     "cloud_allowed": true,
     "checked_at": 1763700000,
@@ -42,6 +44,18 @@
       "state": "installing",
       "at": 1763700000,
       "from": "0.1.129"
+    },
+    "schedule": {
+      "version": "0.1.130",
+      "at": 1763949600,
+      "by": "cloud",
+      "moved_reason": "",
+      "os": false,
+      "security": false,
+      "held": false,
+      "phase_from": 0,
+      "min": 1763700060,
+      "max": 1766541600
     }
   },
   "command": {
@@ -145,5 +159,64 @@
     },
     "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":7,\"iat\":1763700000,\"exp\":1763700300,\"check_now\":true,\"rollout\":{\"version\":\"0.1.130\",\"early\":true}}",
     "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6NywiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsImNoZWNrX25vdyI6dHJ1ZSwicm9sbG91dCI6eyJ2ZXJzaW9uIjoiMC4xLjEzMCIsImVhcmx5Ijp0cnVlfX0.eB2omX6USAG8ptVJS0edJxLnzUghT4seXPT6g4hdSRrGp5_eWRBYuZZsYl3uWhqH6PT35umKKkkxqisWo_R2DQ"
+  },
+  "command_window": {
+    "_about": "UPD-SCHED S3: the window of the update rules, as \"same window for all sites\" sends it. Same test key and now as command.",
+    "payload": {
+      "v": 1,
+      "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso",
+      "seq": 8,
+      "iat": 1763700000,
+      "exp": 1763700300,
+      "desired": {
+        "update_window_days": "tue,wed",
+        "update_window_start": "02:00",
+        "update_window_end": "04:00"
+      }
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":8,\"iat\":1763700000,\"exp\":1763700300,\"desired\":{\"update_window_days\":\"tue,wed\",\"update_window_start\":\"02:00\",\"update_window_end\":\"04:00\"}}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6OCwiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsImRlc2lyZWQiOnsidXBkYXRlX3dpbmRvd19kYXlzIjoidHVlLHdlZCIsInVwZGF0ZV93aW5kb3dfc3RhcnQiOiIwMjowMCIsInVwZGF0ZV93aW5kb3dfZW5kIjoiMDQ6MDAifX0.qngGy6mjb62XU03SnHx_-XVKAFsWte0XypLaUPXnzc9023W2lx6NPItXaBDno9N0oIOfVGTM5ENV2sKm1OGsDQ"
+  },
+  "command_reschedule": {
+    "_about": "UPD-SCHED S3: Reschedule the planned 0.1.130 to reschedule_at (unix). component + version name the plan. Same test key and now as command.",
+    "payload": {
+      "v": 1,
+      "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso",
+      "seq": 8,
+      "iat": 1763700000,
+      "exp": 1763700300,
+      "request": {
+        "id": "fedcba9876543210fedcba9876543210",
+        "component": "controller",
+        "version": "0.1.130",
+        "reschedule_at": 1763870400
+      }
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":8,\"iat\":1763700000,\"exp\":1763700300,\"request\":{\"id\":\"fedcba9876543210fedcba9876543210\",\"component\":\"controller\",\"version\":\"0.1.130\",\"reschedule_at\":1763870400}}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6OCwiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsInJlcXVlc3QiOnsiaWQiOiJmZWRjYmE5ODc2NTQzMjEwZmVkY2JhOTg3NjU0MzIxMCIsImNvbXBvbmVudCI6ImNvbnRyb2xsZXIiLCJ2ZXJzaW9uIjoiMC4xLjEzMCIsInJlc2NoZWR1bGVfYXQiOjE3NjM4NzA0MDB9fQ.S5PsQzEU9IIVtOJIEqX1SmoUrB_HUBz53TY_1IjtZM6ZaqtD3H47g6zY3gRLyGE370dpyS7MJA-xbeLYYzinAA"
+  },
+  "command_skip": {
+    "_about": "UPD-SCHED S3: Cancel = skip the planned 0.1.130 (skip_version equals version; refused for a security fix). Same test key and now as command.",
+    "payload": {
+      "v": 1,
+      "typ": "upd",
+      "controller_id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "site_id": "L-sso",
+      "seq": 8,
+      "iat": 1763700000,
+      "exp": 1763700300,
+      "request": {
+        "id": "fedcba9876543210fedcba9876543211",
+        "component": "controller",
+        "version": "0.1.130",
+        "skip_version": "0.1.130"
+      }
+    },
+    "payload_json": "{\"v\":1,\"typ\":\"upd\",\"controller_id\":\"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\",\"site_id\":\"L-sso\",\"seq\":8,\"iat\":1763700000,\"exp\":1763700300,\"request\":{\"id\":\"fedcba9876543210fedcba9876543211\",\"component\":\"controller\",\"version\":\"0.1.130\",\"skip_version\":\"0.1.130\"}}",
+    "token": "pgupd1.eyJ2IjoxLCJ0eXAiOiJ1cGQiLCJjb250cm9sbGVyX2lkIjoiYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMGMwZmZlZTAwYzBmZmVlMDBjMGZmZWUwMCIsInNpdGVfaWQiOiJMLXNzbyIsInNlcSI6OCwiaWF0IjoxNzYzNzAwMDAwLCJleHAiOjE3NjM3MDAzMDAsInJlcXVlc3QiOnsiaWQiOiJmZWRjYmE5ODc2NTQzMjEwZmVkY2JhOTg3NjU0MzIxMSIsImNvbXBvbmVudCI6ImNvbnRyb2xsZXIiLCJ2ZXJzaW9uIjoiMC4xLjEzMCIsInNraXBfdmVyc2lvbiI6IjAuMS4xMzAifX0.1IapBifa98yKtJ0JGoAVsdVewxw66aQdiDv3VGwOMgUhqCAx8nm4TsNGzU1gq2jgs3gqNZ5ssRrszRTNbN-_Dw"
   }
 }

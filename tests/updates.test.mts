@@ -58,7 +58,7 @@ check('tz: IANA names kept', tzOf('Europe/Amsterdam') === 'Europe/Amsterdam' && 
 check('tz: a path, "Local", a leading slash, too deep or not a string → ""', [':/etc/localtime', '/etc/localtime', 'Local', 'Europe/', 'a/b/c/d', '../x', 'Europe/Amster dam', 5, 'A'.repeat(65)].every((t) => tzOf(t) === ''));
 check('blocked capped at 160, no markup', evil.blocked.length === 160 && !/[<>]/.test(evil.blocked));
 check('bad numbers → 0', evil.checked_at === 0 && evil.applied_seq === 0);
-check('unknown keys are not kept', !('extra' in evil) && Object.keys(evil).length === 13);
+check('unknown keys are not kept', !('extra' in evil) && Object.keys(evil).length === 14);
 check('job: id lower-cased, message capped, bad version → ""', evil.job?.id === 'a'.repeat(32) && evil.job.message.length === 200 && evil.job.version === '');
 check('job with a bad id / state / component → dropped', [{ id: 'x', component: 'controller', state: 'done' }, { id: 'a'.repeat(32), component: 'connector', state: 'done' }, { id: 'a'.repeat(32), component: 'os', state: 'exploded' }]
   .every((j) => parseSoftware(sw({ job: j }))!.job === null));

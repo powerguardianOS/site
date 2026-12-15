@@ -6,8 +6,8 @@ import { getSiteStatus, isOnline, type SiteStatus } from '@/app/lib/site-status'
 import { siteAccess, sharedSites, type Access } from '@/app/lib/shares';
 import { siteName, inUse } from '@/app/lib/account-view';
 import { logAudit } from '@/app/lib/audit';
-import { getDesired, getRequest, pendingOf, putDesired, putRequest, nextDesired, newRequest, requestExpired, isChannel, isComponent } from '@/app/lib/updates';
-import { rowFor, COMPONENT_LABEL, CHANNEL_LABEL, type UpdChannel, type UpdComponent, type UpdSite } from '@/app/lib/updates-view';
+import { getDesired, getRequest, pendingOf, putDesired, putRequest, nextDesired, newRequest, requestExpired, isChannel, isComponent, plansUpdates, windowChange } from '@/app/lib/updates';
+import { rowFor, siteTime, windowText, COMPONENT_LABEL, CHANNEL_LABEL, type DesiredChange, type UpdChannel, type UpdComponent, type UpdSite } from '@/app/lib/updates-view';
 
 type Fail = { ok: false; status: number; error: string; message: string };
 const fail = (status: number, error: string, message: string): Fail => ({ ok: false, status, error, message });
@@ -123,6 +123,7 @@ export async function requestOne(email: string, t: Target, component: UpdCompone
   const cur = await getRequest(t.l.id);
   // one at a time per controller; an expired request (not picked up in 30 min) or one for a former holder is replaced
   if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now)) {
+    if (cur.kind) return { ...base, ok: false, reason: 'busy', message: 'A change to the planned update is on its way. Try again in a minute.' };
     if (cur.component === component) return { ...base, ok: true, request_id: cur.id, version: cur.version }; // already on its way
     return { ...base, ok: false, reason: 'busy', message: 'Another update of this controller runs first.' };
   }
@@ -134,4 +135,88 @@ export async function requestOne(email: string, t: Target, component: UpdCompone
   await logAudit({ actor: email, role: 'owner', action: 'update.request', email: t.l.email.toLowerCase(), license_id: t.l.id, site: siteName(t.l, t.status),
     detail: `${COMPONENT_LABEL[component]} ${sw[component].version} → ${row.latest} · as ${t.access.role}`, ...ctx });
   return { ...base, ok: true, request_id: next.id, version: row.latest };
+}
+
+// ---- UPD-SCHED S3: the window and the planned update, owner only. The controller checks all of it again and decides.
+
+export type SchedBody =
+  | { action: 'window'; site_ids: string[]; days: string; start: string; end: string }
+  | { action: 'reschedule'; site_ids: [string]; version: string; at: number }
+  | { action: 'skip'; site_ids: [string]; version: string };
+
+// Body checks for POST /api/account/updates/schedule (before any role or step-up decision).
+//   window:     { action, site_ids: [..] (one site, or "same window for all sites"), days: "tue,wed" | "", start, end }
+//   reschedule: { action, site_id, version, at: unix seconds }
+//   skip:       { action, site_id, version }
+export function parseSchedule(body: unknown): ({ ok: true } & SchedBody) | Fail {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+  if (b.action === 'window') {
+    const ids = Array.isArray(b.site_ids) ? b.site_ids : [];
+    if (ids.length === 0 || ids.length > MAX_ITEMS || !ids.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 64)) return fail(400, 'bad_request', 'Which sites?');
+    const w = windowChange({ days: b.days as string, start: b.start as string, end: b.end as string });
+    if (!w) return fail(400, 'bad_window', 'Pick at least one day, and a start and an end time (HH:MM) that differ.');
+    return { ok: true, action: 'window', site_ids: [...new Set(ids as string[])], days: w.update_window_days!, start: w.update_window_start!, end: w.update_window_end! };
+  }
+  if (b.action !== 'reschedule' && b.action !== 'skip') return fail(400, 'bad_request', 'What should change?');
+  if (typeof b.site_id !== 'string' || !b.site_id || b.site_id.length > 64) return fail(400, 'bad_request', 'Which site?');
+  if (typeof b.version !== 'string' || !VERSION.test(b.version)) return fail(400, 'bad_request', 'Which update?');
+  if (b.action === 'skip') return { ok: true, action: 'skip', site_ids: [b.site_id], version: b.version };
+  if (typeof b.at !== 'number' || !Number.isInteger(b.at) || b.at <= 0 || b.at > 4_102_444_800) return fail(400, 'bad_time', 'Pick a date and a time.');
+  return { ok: true, action: 'reschedule', site_ids: [b.site_id], version: b.version, at: b.at };
+}
+
+// Owner only: an admin or viewer of a shared site sees the plan but does not move it.
+export function ownerOnly(targets: Target[]): Fail | null {
+  return targets.every((t) => t.access.role === 'owner') ? null : fail(403, 'forbidden', 'Only the owner of a site can plan its updates.');
+}
+
+const PLAN_MSG = 'Update this controller to 0.1.130 or later to plan its updates here.';
+export type SchedResult = { site_id: string; ok: boolean; reason?: string; message?: string; status?: number; pending?: UpdSite['pending'] };
+
+// The window of one site (the route calls it per site for "same window for all sites").
+export async function applyWindow(email: string, t: Target, w: { days: string; start: string; end: string }, ctx: Record<string, string | undefined>, now = Date.now()): Promise<SchedResult> {
+  const base = { site_id: t.l.id };
+  const why = notReady(t, now);
+  if (why) return { ...base, ok: false, reason: why, message: READY_MSG[why] };
+  const sw = t.status!.software!;
+  if (!plansUpdates(sw)) return { ...base, ok: false, reason: 'old_controller', message: PLAN_MSG };
+  const change: DesiredChange = { update_window_days: w.days, update_window_start: w.start, update_window_end: w.end };
+  const des = nextDesired(await getDesired(t.l.id), sw, change, t.l.claimed_by!, now);
+  await putDesired(t.l.id, des);
+  const text = windowText({ ...sw, window: { ...sw.window!, enabled: true, days: w.days, start: w.start, end: w.end } });
+  await logAudit({ actor: email, role: 'owner', action: 'update.window', email: t.l.email.toLowerCase(), license_id: t.l.id, site: siteName(t.l, t.status), detail: `window ${text}`, ...ctx });
+  const req = await getRequest(t.l.id).catch(() => null);
+  return { ...base, ok: true, pending: pendingOf(req?.claimed_by === t.l.claimed_by ? req : null, des, sw, now) };
+}
+
+// Reschedule or Cancel the planned update of one site. Only the version the controller itself planned, only inside the
+// bounds it reported (min/max), never a skip of a security fix; the controller checks it all again.
+export async function requestSchedule(email: string, t: Target, b: Extract<SchedBody, { action: 'reschedule' | 'skip' }>, ctx: Record<string, string | undefined>, now = Date.now()): Promise<SchedResult> {
+  const base = { site_id: t.l.id };
+  const no = (status: number, reason: string, message: string) => ({ ...base, ok: false, reason, message, status });
+  const why = notReady(t, now);
+  if (why) return no(409, why, READY_MSG[why]);
+  const sw = t.status!.software!;
+  if (!plansUpdates(sw)) return no(409, 'old_controller', PLAN_MSG);
+  const p = sw.schedule;
+  if (!p) return no(409, 'nothing_planned', 'No update is planned on this site.');
+  if (p.version !== b.version) return no(409, 'changed', 'The planned update changed. Reload the page.');
+  if (p.held) return no(409, 'held', 'PowerGuardian paused this update; it cannot be moved now.');
+  const tz = sw.window?.tz ?? '';
+  if (b.action === 'skip' && p.security) return no(409, 'security', 'A security fix cannot be skipped; you can move it up to 72 hours.');
+  if (b.action === 'reschedule') {
+    if (b.at * 1000 < now - 60_000) return no(400, 'bad_time', 'Pick a time that is still to come.');
+    if (b.at < p.min) return no(400, 'too_early', `This controller gets ${p.version} from ${siteTime(p.min, tz)}: pick that or later, or install it now.`);
+    if (b.at > p.max) return no(400, 'too_late', `The latest time for ${p.security ? 'a security update' : 'an update'} is ${siteTime(p.max, tz)}.`);
+  }
+  const cur = await getRequest(t.l.id);
+  if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now)) return no(409, 'busy', 'Another change of this controller is on its way. Try again in a minute.');
+  const component: UpdComponent = p.os ? 'os' : 'controller';
+  const next = newRequest({ component, version: p.version, by: email, kind: b.action, ...(b.action === 'reschedule' ? { reschedule_at: b.at } : {}) }, t.l.claimed_by!, now);
+  await putRequest(t.l.id, next);
+  await logAudit({ actor: email, role: 'owner', action: 'update.schedule', email: t.l.email.toLowerCase(), license_id: t.l.id, site: siteName(t.l, t.status),
+    detail: b.action === 'skip' ? `skip ${p.version}` : `${p.version} to ${siteTime(b.at, tz)}`, ...ctx });
+  const des = await getDesired(t.l.id).catch(() => null);
+  return { ...base, ok: true, pending: pendingOf(next, des?.claimed_by === t.l.claimed_by ? des : null, sw, now) };
 }
