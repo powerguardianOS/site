@@ -240,6 +240,14 @@ check('the page gets it as late, and the plan line says it was not changed', lat
 r = await sched(anna, { ...MOVE, at: NOW + 3 * 86_400 });
 check('a late one does not block a new Reschedule', r.status === 200 && get('updreq:' + HP.id).id !== lateId);
 kv.delete('updreq:' + HP.id);
+put('updreq:' + HP.id, { id: lateId, component: 'controller', version: '0.1.130', by: 'anna@a.test', at: Date.now() - 60_000, claimed_by: CID, kind: 'reschedule', reschedule_at: NOW + 30, plan_at: PLAN.at });
+await grant(anna);
+r = await post(installPost, '/api/account/updates/install', anna, { items: [{ site_id: HP.id, component: 'controller' }] });
+const inst = get('updreq:' + HP.id);
+check('a late one is replaced by Install now: a kind-less install of the latest version', r.status === 200 && r.results[0].ok && inst.id !== lateId && inst.kind === undefined
+  && inst.reschedule_at === undefined && inst.plan_at === undefined && inst.version === '0.1.130' && inst.component === 'controller', JSON.stringify({ r, inst }));
+kv.delete('updreq:' + HP.id);
+await grant(anna);
 
 console.log('\nfail closed: a damaged schedule record never becomes an install');
 for (const [name, extra] of [

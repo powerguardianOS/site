@@ -121,9 +121,10 @@ export async function requestOne(email: string, t: Target, component: UpdCompone
   if (why) return { ...base, ok: false, reason: why, message: READY_MSG[why] };
   const sw = t.status!.software!;
   const cur = await getRequest(t.l.id);
-  // one at a time per controller; an expired request (not picked up in 30 min) or one for a former holder is replaced
-  if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now)) {
-    if (cur.kind && !requestLate(cur, now)) return { ...base, ok: false, reason: 'busy', message: 'A change to the planned update is on its way. Try again in a minute.' };
+  // one at a time per controller; an expired request (not picked up in 30 min), a late Reschedule (never sent) or one
+  // for a former holder is replaced
+  if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now) && !(cur.kind && requestLate(cur, now))) {
+    if (cur.kind) return { ...base, ok: false, reason: 'busy', message: 'A change to the planned update is on its way. Try again in a minute.' };
     if (cur.component === component) return { ...base, ok: true, request_id: cur.id, version: cur.version }; // already on its way
     return { ...base, ok: false, reason: 'busy', message: 'Another update of this controller runs first.' };
   }
