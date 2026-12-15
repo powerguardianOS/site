@@ -11,7 +11,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { ReactNode } from 'react';
 import { cancelled, confirmWithPasskey, passkeySupported, postJson } from '@/app/lib/webauthn-client';
 import {
-  CHANNELS, CHANNEL_HINT, CHANNEL_LABEL, COMPONENT_LABEL, DAYS, DAY_LABEL, busy, canManage, canPlan, counts, daysOf, daysString, fromSiteInput,
+  CHANNELS, CHANNEL_HINT, CHANNEL_LABEL, COMPONENT_LABEL, DAYS, DAY_LABEL, busy, earliestMove, canManage, canPlan, counts, daysOf, daysString, fromSiteInput,
   lastSeen, planView, plansUpdates, rowFor, settingsOf, siteInput, updatable, windowText,
   type Day, type Row, type UpdChannel, type UpdComponent, type UpdSite,
 } from '@/app/lib/updates-view';
@@ -281,7 +281,8 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     const tz = s.software?.window?.tz ?? '';
     const open = panel?.key === k && (panel.kind === 'move' || panel.kind === 'skip') ? panel.kind : null;
     const pick = fromSiteInput(moveTo, tz);
-    const inRange = pick !== null && pick >= p.min && pick <= p.max;
+    const minAt = earliestMove(p);
+    const inRange = pick !== null && pick >= minAt && pick <= p.max;
     return (
       <div className="upd-plan space-y-1.5">
         <span className={`upd-plan-line block text-xs ${v.tone === 'held' ? 'text-amber-300' : 'text-white/70'}`}>{v.text}</span>
@@ -290,7 +291,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
         {v.refused && <span className="upd-plan-refused block text-xs text-red-400">{v.refused}</span>}
         {(v.canMove || v.canSkip || r.canUpdate) && !open && (
           <div className="flex flex-wrap gap-2 pt-0.5">
-            {v.canMove && <button type="button" className={`${ghostBtn} upd-move`} onClick={() => { guarded.clear(); setMsg(null); setMoveTo(siteInput(Math.max(p.at, p.min), tz)); setPanel({ kind: 'move', key: k, site: s.id }); }}>Reschedule</button>}
+            {v.canMove && <button type="button" className={`${ghostBtn} upd-move`} onClick={() => { guarded.clear(); setMsg(null); setMoveTo(siteInput(Math.max(p.at, earliestMove(p)), tz)); setPanel({ kind: 'move', key: k, site: s.id }); }}>Reschedule</button>}
             {v.canSkip && <button type="button" className={`${ghostBtn} upd-skip`} onClick={() => { guarded.clear(); setMsg(null); setPanel({ kind: 'skip', key: k, site: s.id }); }}>Cancel update</button>}
             {r.canUpdate && <button type="button" className={`${ghostBtn} upd-now`} onClick={onInstall}>Install now</button>}
           </div>
@@ -299,7 +300,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
           <div className="upd-move-box space-y-2 rounded-xl border border-white/10 bg-black/30 p-3.5">
             <label className="block text-[13px] text-white/70">Install {p.version} at <span className="text-xs text-white/45">(site time, {tz || 'UTC'})</span>
               <input type="datetime-local" className="upd-move-at mt-1 block rounded-md border border-white/15 bg-black/30 px-2 py-1 text-white" value={moveTo}
-                min={siteInput(p.min, tz)} max={siteInput(p.max, tz)} onChange={(e) => setMoveTo(e.target.value)} disabled={working || guarded.stepping} />
+                min={siteInput(minAt, tz)} max={siteInput(p.max, tz)} onChange={(e) => setMoveTo(e.target.value)} disabled={working || guarded.stepping} />
             </label>
             <p className="text-xs text-white/45">Latest: {siteInput(p.max, tz).replace('T', ' ')}{p.security ? ' · a security fix moves by up to 72 hours' : ' · up to 30 days after it was first planned'}</p>
             {guarded.stepping ? guarded.view(close) : (
@@ -309,7 +310,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
                   onClick={() => pick !== null && changePlan(k, s, { action: 'reschedule', at: pick }, 'to reschedule this update')}>{working ? 'Checking…' : 'Reschedule'}</button>
               </div>
             )}
-            {moveTo && !inRange && <p className="text-xs text-amber-300">Pick a time between {siteInput(p.min, tz).replace('T', ' ')} and {siteInput(p.max, tz).replace('T', ' ')}.</p>}
+            {moveTo && !inRange && <p className="text-xs text-amber-300">Pick a time between {siteInput(minAt, tz).replace('T', ' ')} and {siteInput(p.max, tz).replace('T', ' ')}.</p>}
           </div>
         )}
         {open === 'skip' && (

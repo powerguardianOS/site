@@ -6,7 +6,7 @@ import { getSiteStatus, isOnline, type SiteStatus } from '@/app/lib/site-status'
 import { siteAccess, sharedSites, type Access } from '@/app/lib/shares';
 import { siteName, inUse } from '@/app/lib/account-view';
 import { logAudit } from '@/app/lib/audit';
-import { getDesired, getRequest, pendingOf, putDesired, putRequest, nextDesired, newRequest, requestExpired, isChannel, isComponent, plansUpdates, windowChange } from '@/app/lib/updates';
+import { getDesired, getRequest, pendingOf, putDesired, putRequest, nextDesired, newRequest, requestExpired, requestLate, isChannel, isComponent, plansUpdates, windowChange } from '@/app/lib/updates';
 import { rowFor, siteTime, windowText, COMPONENT_LABEL, CHANNEL_LABEL, type DesiredChange, type UpdChannel, type UpdComponent, type UpdSite } from '@/app/lib/updates-view';
 
 type Fail = { ok: false; status: number; error: string; message: string };
@@ -123,7 +123,7 @@ export async function requestOne(email: string, t: Target, component: UpdCompone
   const cur = await getRequest(t.l.id);
   // one at a time per controller; an expired request (not picked up in 30 min) or one for a former holder is replaced
   if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now)) {
-    if (cur.kind) return { ...base, ok: false, reason: 'busy', message: 'A change to the planned update is on its way. Try again in a minute.' };
+    if (cur.kind && !requestLate(cur, now)) return { ...base, ok: false, reason: 'busy', message: 'A change to the planned update is on its way. Try again in a minute.' };
     if (cur.component === component) return { ...base, ok: true, request_id: cur.id, version: cur.version }; // already on its way
     return { ...base, ok: false, reason: 'busy', message: 'Another update of this controller runs first.' };
   }
@@ -183,9 +183,9 @@ export async function applyWindow(email: string, t: Target, w: { days: string; s
   if (!plansUpdates(sw)) return { ...base, ok: false, reason: 'old_controller', message: PLAN_MSG };
   const change: DesiredChange = { update_window_days: w.days, update_window_start: w.start, update_window_end: w.end };
   const des = nextDesired(await getDesired(t.l.id), sw, change, t.l.claimed_by!, now);
-  await putDesired(t.l.id, des);
   const text = windowText({ ...sw, window: { ...sw.window!, enabled: true, days: w.days, start: w.start, end: w.end } });
   await logAudit({ actor: email, role: 'owner', action: 'update.window', email: t.l.email.toLowerCase(), license_id: t.l.id, site: siteName(t.l, t.status), detail: `window ${text}`, ...ctx });
+  await putDesired(t.l.id, des);
   const req = await getRequest(t.l.id).catch(() => null);
   return { ...base, ok: true, pending: pendingOf(req?.claimed_by === t.l.claimed_by ? req : null, des, sw, now) };
 }
@@ -206,17 +206,18 @@ export async function requestSchedule(email: string, t: Target, b: Extract<Sched
   const tz = sw.window?.tz ?? '';
   if (b.action === 'skip' && p.security) return no(409, 'security', 'A security fix cannot be skipped; you can move it up to 72 hours.');
   if (b.action === 'reschedule') {
-    if (b.at * 1000 < now - 60_000) return no(400, 'bad_time', 'Pick a time that is still to come.');
+    if (b.at < Math.floor(now / 1000) + 120) return no(400, 'bad_time', 'Pick a time at least 2 minutes from now.');
     if (b.at < p.min) return no(400, 'too_early', `This controller gets ${p.version} from ${siteTime(p.min, tz)}: pick that or later, or install it now.`);
     if (b.at > p.max) return no(400, 'too_late', `The latest time for ${p.security ? 'a security update' : 'an update'} is ${siteTime(p.max, tz)}.`);
   }
   const cur = await getRequest(t.l.id);
-  if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now)) return no(409, 'busy', 'Another change of this controller is on its way. Try again in a minute.');
+  if (cur && cur.claimed_by === t.l.claimed_by && !requestExpired(cur, sw, now) && !requestLate(cur, now)) return no(409, 'busy', 'Another change of this controller is on its way. Try again in a minute.');
   const component: UpdComponent = p.os ? 'os' : 'controller';
-  const next = newRequest({ component, version: p.version, by: email, kind: b.action, ...(b.action === 'reschedule' ? { reschedule_at: b.at } : {}) }, t.l.claimed_by!, now);
-  await putRequest(t.l.id, next);
+  const next = newRequest({ component, version: p.version, by: email, kind: b.action, plan_at: p.at, ...(b.action === 'reschedule' ? { reschedule_at: b.at } : {}) }, t.l.claimed_by!, now);
+  // audit first: a change that is asked is always on record
   await logAudit({ actor: email, role: 'owner', action: 'update.schedule', email: t.l.email.toLowerCase(), license_id: t.l.id, site: siteName(t.l, t.status),
     detail: b.action === 'skip' ? `skip ${p.version}` : `${p.version} to ${siteTime(b.at, tz)}`, ...ctx });
+  await putRequest(t.l.id, next);
   const des = await getDesired(t.l.id).catch(() => null);
   return { ...base, ok: true, pending: pendingOf(next, des?.claimed_by === t.l.claimed_by ? des : null, sw, now) };
 }

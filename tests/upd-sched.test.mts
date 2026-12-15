@@ -30,7 +30,7 @@ async function verifyCmd(token: string, pub = PUBKEY): Promise<any | null> {
 }
 
 const NOW = Math.floor(Date.now() / 1000);
-const PLAN = { version: '0.1.130', at: NOW + 86_400, by: '', moved_reason: '', os: false, security: false, held: false, phase_from: 0, min: NOW + 60, max: NOW + 30 * 86_400 };
+const PLAN = { version: '0.1.130', at: NOW + 86_400, by: '', moved_reason: '', os: false, security: false, held: false, phase_from: 0, min: NOW + 3600, max: NOW + 30 * 86_400 };
 const sw = (o: Record<string, unknown> = {}, plan: Record<string, unknown> | null = {}) => ({
   v: 1, controller: { version: '0.1.129', latest: '0.1.130', available: true }, os: { version: '0.1.107', latest: '', available: false },
   channel: 'stable', channels: ['stable', 'beta'], auto_update: true, window: { enabled: true, start: '02:00', end: '04:00', tz: 'Europe/Amsterdam', days: 'tue,wed' },
@@ -51,7 +51,7 @@ for (const name of ['command_window', 'command_reschedule', 'command_skip'] as c
   const req = fx.payload.request;
   const built = buildCommand({
     seq: fx.payload.seq, desired: fx.payload.desired,
-    request: req ? { id: req.id, component: req.component, version: req.version, kind: req.reschedule_at ? 'reschedule' : req.skip_version ? 'skip' : undefined, reschedule_at: req.reschedule_at } : undefined,
+    request: req ? { id: req.id, component: req.component, version: req.version, kind: req.reschedule_at ? 'reschedule' : req.skip_version ? 'skip' : undefined, reschedule_at: req.reschedule_at, plan_at: req.plan_at } : undefined,
   }, fx.payload.controller_id, fx.payload.site_id, fc.now);
   process.env.LEASE_PRIVATE_KEY = saved;
   check('…the site signs it to the identical token', mine === fx.token);
@@ -61,6 +61,7 @@ for (const name of ['command_window', 'command_reschedule', 'command_skip'] as c
 console.log('\nparseSoftware: window.days and schedule, field by field');
 const p = parseSoftware(sw())!;
 check('a plan is kept', p.schedule?.version === '0.1.130' && p.schedule.at === PLAN.at && p.schedule.max === PLAN.max && plansUpdates(p));
+check('a zone name that looks right but does not exist → "" (never breaks the page)', ['Mars/Phobos', 'Europe/Atlantis'].every((tz) => parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '04:00', tz, days: '' } }))!.window!.tz === ''));
 check('days: "" = every day is kept', parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '04:00', tz: 'UTC', days: '' } }))!.window!.days === '');
 for (const bad of ['tue,funday', 'tue,tue', 'Tue', ' tue', 'tue;wed', 5, null]) {
   const x = parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '04:00', tz: 'UTC', days: bad } }))!;
@@ -85,6 +86,7 @@ check('siteInput / fromSiteInput round trip (winter)', siteInput(t0, 'Europe/Ams
 check('…summer time too', fromSiteInput('2026-07-01T02:00', 'Europe/Amsterdam') === Date.UTC(2026, 6, 1, 0, 0) / 1000);
 check('…a time the clock skips (DST) or not a time → null', fromSiteInput('2026-03-29T02:30', 'Europe/Amsterdam') === null && fromSiteInput('2026-02-31T02:00', 'UTC') === null && fromSiteInput('tomorrow', 'UTC') === null);
 check('days: canonical Monday first, all seven = ""', daysString(['wed', 'tue']) === 'tue,wed' && daysString(daysOf('')!) === '' && daysOf('tue,tue') === null);
+check('window text of a stored status from before UPD-SCHED (no days key) is empty, never a crash', windowText({ ...p, window: { enabled: true, start: '02:00', end: '05:00', tz: 'UTC' } } as any) === '');
 check('window text', windowText(p) === 'Tue, Wed · 02:00–04:00' && windowText(parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '05:00', tz: 'UTC', days: '' } }))) === 'Every day · 02:00–05:00');
 
 console.log('\nwhat the row shows (planView)');
@@ -102,6 +104,7 @@ check('PG OS: a reminder, never installs by itself', v.text.startsWith('PG OS 0.
 check('admin and viewer: see it, change nothing', ['admin', 'viewer'].every((role) => { const x = planView(site({ role }) as any)!; return !!x && !x.canMove && !x.canSkip; }));
 check('offline / cloud off / older controller → no plan line', !planView(site({ online: false }) as any) && !planView(site({ software: parseSoftware(sw({ cloud_allowed: false })) }) as any)
   && !planView(site({ software: parseSoftware(sw({ window: { enabled: true, start: '02:00', end: '04:00', tz: 'UTC' } })) }) as any));
+check('a job stored before UPD-SCHED (no kind) still shows as the install it is', rowFor(site({ software: { ...p, job: { id: 'd'.repeat(32), component: 'controller', state: 'downloading', version: '0.1.130', message: '', at: NOW } } }) as any, 'controller').state === 'Updating…');
 check('a Reschedule on its way is not an install request in the row', rowFor(site({ pending: { request: { id: 'b'.repeat(32), component: 'controller', version: '0.1.130', at: Date.now(), kind: 'reschedule', reschedule_at: NOW + 3600 } } }) as any, 'controller').kind === 'available');
 check('…and the plan line says it is on its way', planView(site({ pending: { request: { id: 'b'.repeat(32), component: 'controller', version: '0.1.130', at: Date.now(), kind: 'skip' } } }) as any)!.sending === 'Skipping…');
 check('a refused Reschedule shows the controller\'s reason on the plan, not as a failed install',
@@ -182,6 +185,7 @@ for (const [name, body, reason] of [
   ['after the latest time', { ...MOVE, at: PLAN.max + 60 }, 'too_late'],
   ['before the earliest (own phase)', { ...MOVE, at: PLAN.min - 30 }, 'too_early'],
   ['in the past', { ...MOVE, at: NOW - 3600 }, 'bad_time'],
+  ['under 2 minutes from now (it could pass before the controller gets it)', { ...MOVE, at: NOW + 90 }, 'bad_time'],
   ['another version than planned', { ...MOVE, version: '0.1.131' }, 'changed'],
 ] as const) {
   r = await sched(anna, body);
@@ -189,7 +193,7 @@ for (const [name, body, reason] of [
 }
 r = await sched(anna, MOVE);
 const rec = get('updreq:' + HP.id);
-check('a time inside the bounds → stored as a reschedule of the plan', r.status === 200 && rec.kind === 'reschedule' && rec.reschedule_at === MOVE.at && rec.version === '0.1.130' && rec.component === 'controller' && rec.claimed_by === CID);
+check('a time inside the bounds → stored as a reschedule of the plan, with the plan\'s time as seen', r.status === 200 && rec.kind === 'reschedule' && rec.reschedule_at === MOVE.at && rec.plan_at === PLAN.at && rec.version === '0.1.130' && rec.component === 'controller' && rec.claimed_by === CID);
 check('the page gets it as pending (no who)', r.pending.request.kind === 'reschedule' && r.pending.request.reschedule_at === MOVE.at && !('by' in r.pending.request));
 check('the step-up is not used up (a delay, like the channel)', kv.has(await grantKey(anna)));
 check('audited: update.schedule', (await listAudit(50)).some((a: any) => a.action === 'update.schedule' && a.actor === 'anna@a.test' && a.license_id === HP.id));
@@ -200,7 +204,7 @@ await grant(anna);
 let hb = await beat(HP, CID, { software: sw() });
 let cmd = await verifyCmd(hb.command);
 check('the heartbeat reply: request with reschedule_at, signed and bound', !!cmd && cmd.controller_id === CID && cmd.site_id === HP.id && cmd.request.id === rec.id
-  && cmd.request.reschedule_at === MOVE.at && cmd.request.version === '0.1.130' && !('skip_version' in cmd.request) && !('by' in cmd.request));
+  && cmd.request.reschedule_at === MOVE.at && cmd.request.plan_at === PLAN.at && cmd.request.version === '0.1.130' && !('skip_version' in cmd.request) && !('by' in cmd.request));
 hb = await beat(HP, CID, { software: sw({ job: { id: rec.id, component: 'controller', state: 'done', version: '0.1.130', message: '', at: NOW, kind: 'reschedule' } }, { at: MOVE.at, by: 'cloud' }) });
 check('done once the controller reports the job: dropped, no command', !kv.has('updreq:' + HP.id) && !('command' in hb));
 
@@ -208,7 +212,7 @@ r = await sched(anna, { action: 'skip', site_id: HP.id, version: '0.1.130' });
 const skip = get('updreq:' + HP.id);
 check('Cancel → a skip of the planned version', r.status === 200 && skip.kind === 'skip' && skip.version === '0.1.130');
 cmd = await verifyCmd((await beat(HP, CID, { software: sw({}, { at: MOVE.at, by: 'cloud' }) })).command);
-check('…signed as request.skip_version = version', cmd?.request.skip_version === '0.1.130' && cmd.request.version === '0.1.130' && !('reschedule_at' in cmd.request));
+check('…signed as request.skip_version = version, with plan_at', cmd?.request.plan_at === MOVE.at && cmd?.request.skip_version === '0.1.130' && cmd.request.version === '0.1.130' && !('reschedule_at' in cmd.request));
 await beat(HP, CID, { software: sw({}, null) });
 check('…dropped once nothing is planned any more', !kv.has('updreq:' + HP.id));
 
@@ -221,9 +225,37 @@ await beat(HP, CID, { software: sw({}, null) });
 check('nothing planned → 409', (await sched(anna, MOVE)).error === 'nothing_planned');
 check('an older controller → 409 old_controller, never a request it would read as an install', (await sched(anna, { ...MOVE, site_id: OLD.id })).error === 'old_controller' && !kv.has('updreq:' + OLD.id));
 // even a request that got stored somehow is never sent to a controller that does not plan
-put('updreq:' + OLD.id, { id: 'f'.repeat(32), component: 'controller', version: '0.1.130', by: 'x', at: Date.now(), claimed_by: CID3, kind: 'skip' });
+put('updreq:' + OLD.id, { id: 'f'.repeat(32), component: 'controller', version: '0.1.130', by: 'x', at: Date.now(), claimed_by: CID3, kind: 'skip', plan_at: PLAN.at });
 hb = await beat(OLD, CID3, { software: oldSw });
 check('…a stored Reschedule/Cancel for an older controller is dropped, not sent', !('command' in hb) && !kv.has('updreq:' + OLD.id));
+
+console.log('\na Reschedule whose time comes before the controller gets it');
+await beat(HP, CID, { software: sw() });
+const lateId = 'a1'.repeat(16);
+put('updreq:' + HP.id, { id: lateId, component: 'controller', version: '0.1.130', by: 'anna@a.test', at: Date.now() - 60_000, claimed_by: CID, kind: 'reschedule', reschedule_at: NOW + 30, plan_at: PLAN.at });
+hb = await beat(HP, CID, { software: sw() });
+check('not sent (the controller would only refuse it): no command', !('command' in hb));
+const lateSite = (await (await import('../app/lib/updates-api.ts')).listUpdates('anna@a.test')).find((x: any) => x.id === HP.id)!;
+check('the page gets it as late, and the plan line says it was not changed', lateSite.pending?.request?.late === true && /^Not changed: that time passed/.test(planView(lateSite)!.refused) && !planView(lateSite)!.sending);
+r = await sched(anna, { ...MOVE, at: NOW + 3 * 86_400 });
+check('a late one does not block a new Reschedule', r.status === 200 && get('updreq:' + HP.id).id !== lateId);
+kv.delete('updreq:' + HP.id);
+
+console.log('\nfail closed: a damaged schedule record never becomes an install');
+for (const [name, extra] of [
+  ['reschedule without reschedule_at', { kind: 'reschedule', plan_at: PLAN.at }],
+  ['reschedule without plan_at', { kind: 'reschedule', reschedule_at: NOW + 86_400 }],
+  ['reschedule_at not a number', { kind: 'reschedule', reschedule_at: '1', plan_at: PLAN.at }],
+  ['skip without plan_at', { kind: 'skip' }],
+  ['an unknown kind', { kind: 'install-now', plan_at: PLAN.at }],
+] as const) {
+  put('updreq:' + HP.id, { id: 'b2'.repeat(16), component: 'controller', version: '0.1.130', by: 'x', at: Date.now(), claimed_by: CID, ...extra });
+  hb = await beat(HP, CID, { software: sw() });
+  check(`${name} → no command at all (never a signed install)`, !('command' in hb), JSON.stringify(hb.command ? await verifyCmd(hb.command) : null));
+}
+check('buildCommand: a request whose kind is incomplete is left out', buildCommand({ seq: 1, request: { id: 'c'.repeat(32), component: 'controller', version: '0.1.130', kind: 'reschedule' } as any }, CID, HP.id) === null
+  && buildCommand({ seq: 1, request: { id: 'c'.repeat(32), component: 'controller', version: '0.1.130', kind: 'nope' } as any }, CID, HP.id) === null);
+kv.delete('updreq:' + HP.id);
 
 console.log('\nthe window: one site, and the same window for all sites');
 r = await sched(anna, { action: 'window', site_ids: [HP.id], days: 'mon,fri', start: '01:00', end: '03:00' });

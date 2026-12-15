@@ -61,7 +61,7 @@ export type DesiredChange = {
 export type SchedKind = 'reschedule' | 'skip';
 export type Pending = {
   desired?: DesiredChange;
-  request?: { id: string; component: UpdComponent; version: string; at: number; expired?: true; kind?: SchedKind; reschedule_at?: number };
+  request?: { id: string; component: UpdComponent; version: string; at: number; expired?: true; kind?: SchedKind; reschedule_at?: number; late?: true };
 };
 
 // One site as the Updates tab gets it. Never a hostname as a name, never the owner's e-mail.
@@ -128,7 +128,7 @@ export function rowFor(s: UpdSite, c: UpdComponent, now = Date.now()): Row {
   const asked = s.pending?.request?.kind ? undefined : s.pending?.request; // a Reschedule / Cancel is the plan's line
   const expired = !!asked?.expired && asked.component === c; // not picked up in 30 min: no longer sent, may be asked again
   const req = asked && !asked.expired ? asked : undefined;
-  const job = sw.job && sw.job.component === c && sw.job.kind === 'install' ? sw.job : null;
+  const job = sw.job && sw.job.component === c && !isSchedJob(sw.job) ? sw.job : null;
   if (req && req.component === c) {
     if (job && job.id === req.id) {
       const line = jobLine(job, sw.blocked);
@@ -164,10 +164,13 @@ export function updatable(sites: UpdSite[], c: UpdComponent, now = Date.now()): 
 }
 
 // Whether the page should look again soon (something is on its way).
-export const busy = (sites: UpdSite[]) => sites.some((s) => (!!s.pending?.request && !s.pending.request.expired) || !!s.pending?.desired
+export const busy = (sites: UpdSite[]) => sites.some((s) => (!!s.pending?.request && !s.pending.request.expired && !s.pending.request.late) || !!s.pending?.desired
   || (!!s.software?.job && !JOB_FINAL.includes(s.software.job.state)));
 
 // ---- UPD-SCHED S3: the window and the planned update
+
+// A Reschedule / Cancel job. A job stored before UPD-SCHED has no kind: an install.
+export const isSchedJob = (j: SoftwareJob) => j.kind === 'reschedule' || j.kind === 'skip';
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type Day = (typeof DAYS)[number];
@@ -192,7 +195,7 @@ export const plansUpdates = (sw: Software | null): boolean => typeof sw?.window?
 // "Tue, Wed · 02:00–04:00", "Every day · 02:00–05:00"; '' when the controller reports no window.
 export function windowText(sw: Software | null): string {
   const w = sw?.window;
-  if (!w || w.days === null || !w.start || !w.end) return '';
+  if (!w || typeof w.days !== 'string' || !w.start || !w.end) return '';
   if (!w.enabled) return 'Off';
   const days = daysOf(w.days);
   const d = !days ? '' : days.length === 7 ? 'Every day' : days.map((x) => DAY_LABEL[x]).join(', ');
@@ -228,6 +231,11 @@ export function fromSiteInput(v: string, tz: string): number | null {
   return siteInput(t, tz) === v ? t : null; // also rejects 2026-02-31 and 25:00
 }
 
+// The earliest time Reschedule may pick: the plan's own minimum, and never under 2 minutes from now (it must reach the
+// controller first; requestSchedule checks the same). Rounded up to a whole minute, as the picker shows minutes.
+export const MOVE_LEAD_S = 120;
+export const earliestMove = (p: SoftwareSchedule, nowMs = Date.now()): number => Math.ceil(Math.max(p.min, Math.floor(nowMs / 1000) + MOVE_LEAD_S) / 60) * 60;
+
 // The plan's line: "0.1.130 · Planned: Tue 15 Dec 02:00", with why it moved, a hold, or the reminder for PG OS.
 export type PlanView = { text: string; note: string; tone: 'normal' | 'held' | 'moved'; canMove: boolean; canSkip: boolean; sending: string; refused: string };
 export function planView(s: UpdSite, now = Date.now()): PlanView | null {
@@ -236,10 +244,11 @@ export function planView(s: UpdSite, now = Date.now()): PlanView | null {
   const tz = sw.window?.tz ?? '';
   const when = siteTime(p.at, tz);
   const req = s.pending?.request;
-  const sending = req?.kind && !req.expired && req.version === p.version
+  const sending = req?.kind && !req.expired && !req.late && req.version === p.version
     ? (req.kind === 'skip' ? 'Skipping…' : `Moving to ${siteTime(req.reschedule_at ?? 0, tz)}…`) : '';
-  const job = sw.job && sw.job.kind !== 'install' && sw.job.version === p.version && now - sw.job.at * 1000 < 3_600_000 ? sw.job : null;
-  const refused = job && job.state === 'refused' && !sending ? `Not changed: ${job.message || 'the controller did not accept it'}` : '';
+  const job = sw.job && isSchedJob(sw.job) && sw.job.version === p.version && now - sw.job.at * 1000 < 3_600_000 ? sw.job : null;
+  const refused = req?.late && req.version === p.version ? 'Not changed: that time passed before the controller got it. Pick a later time.'
+    : job && job.state === 'refused' && !sending ? `Not changed: ${job.message || 'the controller did not accept it'}` : '';
   if (p.held) return { text: `${p.version} · Paused by PowerGuardian`, note: 'PowerGuardian paused this release. It is planned again once the rollout continues.', tone: 'held', canMove: false, canSkip: false, sending, refused };
   const phase = p.phase_from ? ` · comes from ${siteTime(p.phase_from, tz)}` : '';
   const text = p.os ? `PG OS ${p.version} · Reminder: ${when}` : `${p.version} · Planned: ${when}${phase}`;

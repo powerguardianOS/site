@@ -74,6 +74,11 @@ function rolloutReport(v: unknown): SoftwareRollout | null {
   return { version, group, state: v.state as RolloutState, at: ts(v.at), from: ver(v.from) };
 }
 
+// A zone this runtime knows: a name that only looks right would make every time on the page throw.
+function knownZone(tz: string): boolean {
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return true; } catch { return false; }
+}
+
 // The `software` field of a heartbeat, rebuilt field by field: nothing the controller sends adds keys, markup or size.
 // null = absent or not version 1 (an older controller: the tab says so).
 export function parseSoftware(v: unknown): Software | null {
@@ -82,7 +87,7 @@ export function parseSoftware(v: unknown): Software | null {
   const w = isObj(v.window) ? v.window : null;
   const hhmm = (x: unknown) => (typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x) ? x : '');
   // IANA names only (Europe/Amsterdam, UTC); older builds may send a path (":/etc/localtime") or "Local" → ""
-  const tz = w && typeof w.tz === 'string' && w.tz.length <= 64 && w.tz !== 'Local' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(w.tz) ? w.tz : '';
+  const tz = w && typeof w.tz === 'string' && w.tz.length <= 64 && w.tz !== 'Local' && /^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(w.tz) && knownZone(w.tz) ? w.tz : '';
   const days = w && typeof w.days === 'string' && daysOf(w.days) ? w.days : null; // UPD-SCHED: null = does not plan
   const seq = typeof v.applied_seq === 'number' && Number.isInteger(v.applied_seq) && v.applied_seq >= 0 ? Math.min(v.applied_seq, 2 ** 31) : 0;
   return {
@@ -106,8 +111,19 @@ export function parseSoftware(v: unknown): Software | null {
 
 // ---- what was asked from here
 
-// kind: absent = an install; reschedule (with reschedule_at, unix) or skip = a change of the planned update.
-export type UpdRequest = { id: string; component: UpdComponent; version: string; by: string; at: number; claimed_by: string; kind?: SchedKind; reschedule_at?: number };
+// kind: absent = an install; reschedule (with reschedule_at, unix) or skip = a change of the planned update. plan_at:
+// the plan's time as seen here, so the controller never overwrites a plan that was moved since.
+export type UpdRequest = { id: string; component: UpdComponent; version: string; by: string; at: number; claimed_by: string; kind?: SchedKind; reschedule_at?: number; plan_at?: number };
+
+const posInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= MAX_TS;
+// A schedule request is complete (fail closed): reschedule needs reschedule_at + plan_at, skip needs plan_at; any other
+// kind is no request at all, never an install.
+export function schedFieldsOk(r: { kind?: unknown; reschedule_at?: unknown; plan_at?: unknown }): boolean {
+  if (r.kind === undefined) return r.reschedule_at === undefined && r.plan_at === undefined;
+  if (r.kind === 'reschedule') return posInt(r.reschedule_at) && posInt(r.plan_at);
+  if (r.kind === 'skip') return r.reschedule_at === undefined && posInt(r.plan_at);
+  return false;
+}
 export type UpdDesired = { seq: number; desired: DesiredChange; claimed_by: string; at: number };
 const reqKey = (licenseId: string) => `updreq:${licenseId}`;
 const desKey = (licenseId: string) => `upddes:${licenseId}`;
@@ -117,7 +133,7 @@ async function readJson<T>(key: string, ok: (v: T) => boolean): Promise<T | null
   if (!raw) return null;
   try { const v = JSON.parse(raw) as T; return v && ok(v) ? v : null; } catch { return null; }
 }
-export const getRequest = (licenseId: string) => readJson<UpdRequest>(reqKey(licenseId), (v) => typeof v.id === 'string' && isComponent(v.component));
+export const getRequest = (licenseId: string) => readJson<UpdRequest>(reqKey(licenseId), (v) => typeof v.id === 'string' && isComponent(v.component) && schedFieldsOk(v));
 export const getDesired = (licenseId: string) => readJson<UpdDesired>(desKey(licenseId), (v) => typeof v.seq === 'number' && !!v.desired);
 export const putRequest = (licenseId: string, r: UpdRequest) => kvPut(reqKey(licenseId), JSON.stringify(r), UPD_TTL_S);
 export const putDesired = (licenseId: string, d: UpdDesired) => kvPut(desKey(licenseId), JSON.stringify(d), UPD_TTL_S);
@@ -152,6 +168,13 @@ export function requestExpired(r: Pick<UpdRequest, 'id' | 'at'>, sw: Software | 
   return now - r.at > UPD_REQ_EXPIRE_MS && sw?.job?.id !== r.id;
 }
 
+// A Reschedule to a time less than a minute away when it would be sent: the controller could only refuse it, so it is
+// not sent; the page says it was not changed (kept until replaced or its day is over).
+export const LATE_S = 60;
+export function requestLate(r: Pick<UpdRequest, 'kind' | 'reschedule_at'>, now = Date.now()): boolean {
+  return r.kind === 'reschedule' && (r.reschedule_at ?? 0) * 1000 < now + LATE_S * 1000;
+}
+
 // The part the page may show (never who asked).
 export function pendingOf(req: UpdRequest | null, des: UpdDesired | null, sw: Software | null, now = Date.now()): Pending | null {
   if (!req && !des) return null;
@@ -160,6 +183,7 @@ export function pendingOf(req: UpdRequest | null, des: UpdDesired | null, sw: So
     ...(req ? { request: {
       id: req.id, component: req.component, version: req.version, at: req.at, ...(requestExpired(req, sw, now) ? { expired: true } : {}),
       ...(req.kind ? { kind: req.kind } : {}), ...(req.kind === 'reschedule' ? { reschedule_at: req.reschedule_at } : {}),
+      ...(requestLate(req, now) ? { late: true as const } : {}),
     } } : {}),
   };
 }
@@ -181,13 +205,17 @@ export async function signCommand(c: UpdCommand): Promise<string | null> {
   return sig ? `${msg}.${sig}` : null;
 }
 
-type CmdRequest = { id: string; component: UpdComponent; version: string; reschedule_at?: number; skip_version?: string };
-// The request as signed: an install, or (kind) reschedule_at / skip_version after the plan's component + version.
-function cmdRequest(r: Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind' | 'reschedule_at'>): CmdRequest {
+type CmdRequest = { id: string; component: UpdComponent; version: string; reschedule_at?: number; skip_version?: string; plan_at?: number };
+type ReqIn = Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind' | 'reschedule_at' | 'plan_at'>;
+// The request as signed: an install, or (kind) reschedule_at / skip_version + plan_at after the plan's component +
+// version. null (fail closed): a kind that is unknown or incomplete is never signed, and never as an install.
+function cmdRequest(r: ReqIn): CmdRequest | null {
+  if (!schedFieldsOk(r)) return null;
   return {
     id: r.id, component: r.component, version: r.version,
     ...(r.kind === 'reschedule' ? { reschedule_at: r.reschedule_at } : {}),
     ...(r.kind === 'skip' ? { skip_version: r.version } : {}),
+    ...(r.kind ? { plan_at: r.plan_at } : {}),
   };
 }
 // The desired fields in the controller's order (channel, auto_update, then the window).
@@ -196,13 +224,14 @@ function cmdDesired(d: DesiredChange): DesiredChange {
   return Object.fromEntries(keys.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) as DesiredChange;
 }
 
-export function buildCommand(p: { seq: number; desired?: DesiredChange; request?: Pick<UpdRequest, 'id' | 'component' | 'version' | 'kind' | 'reschedule_at'>; check_now?: boolean; rollout?: RolloutCommand | null },
+export function buildCommand(p: { seq: number; desired?: DesiredChange; request?: ReqIn; check_now?: boolean; rollout?: RolloutCommand | null },
   controllerId: string, siteId: string, now = Math.floor(Date.now() / 1000)): UpdCommand | null {
-  if (!p.desired && !p.request && !p.check_now && !p.rollout) return null;
+  const request = p.request ? cmdRequest(p.request) : null;
+  if (!p.desired && !request && !p.check_now && !p.rollout) return null;
   return {
     v: 1, typ: 'upd', controller_id: controllerId, site_id: siteId, seq: p.seq, iat: now, exp: now + UPD_CMD_LIFE_S,
     ...(p.desired ? { desired: cmdDesired(p.desired) } : {}),
-    ...(p.request ? { request: cmdRequest(p.request) } : {}),
+    ...(request ? { request } : {}),
     ...(p.check_now === true ? { check_now: true as const } : {}),
     ...(p.rollout ? { rollout: { ...p.rollout } } : {}),
   };
@@ -220,7 +249,7 @@ export async function commandForBeat(license: LicenseRecord, controllerId: strin
     // a Reschedule / Cancel never goes to a controller that does not plan: it would read it as an install
     if (req && (req.claimed_by !== controllerId || !sw.cloud_allowed || requestDone(req, sw) || (req.kind && !plansUpdates(sw)))) { await dropRequest(license.id, req.id); req = null; }
     if (des && (des.claimed_by !== controllerId || !sw.cloud_allowed || sw.applied_seq >= des.seq)) { await dropDesired(license.id, des.seq); des = null; }
-    if (req && requestExpired(req, sw, nowMs)) req = null; // kept for the page ("Request expired"), not sent
+    if (req && (requestExpired(req, sw, nowMs) || requestLate(req, nowMs))) req = null; // kept for the page ("Request expired", "Not changed"), not sent
     // Never nudge into another channel's release (a move to Stable): a command that moves the controller there carries no
     // check_now, even when it lags the channel it is on now. nudgeFor never throws: a nudge problem never costs the rest.
     const toOther = des?.desired?.channel !== undefined && des.desired.channel !== sw.channel && !NUDGE_CHANNELS.includes(des.desired.channel);
@@ -253,10 +282,10 @@ export function nextDesired(des: UpdDesired | null, sw: Software, change: Desire
   return { seq: Math.max(des?.seq ?? 0, sw.applied_seq) + 1, desired: { ...(same?.desired ?? {}), ...change }, claimed_by: claimedBy, at: now };
 }
 
-export function newRequest(req: { component: UpdComponent; version: string; by: string; kind?: SchedKind; reschedule_at?: number }, claimedBy: string, now = Date.now()): UpdRequest {
+export function newRequest(req: { component: UpdComponent; version: string; by: string; kind?: SchedKind; reschedule_at?: number; plan_at?: number }, claimedBy: string, now = Date.now()): UpdRequest {
   return {
     id: newRequestId(), component: req.component, version: req.version, by: req.by, at: now, claimed_by: claimedBy,
-    ...(req.kind ? { kind: req.kind } : {}), ...(req.kind === 'reschedule' ? { reschedule_at: req.reschedule_at } : {}),
+    ...(req.kind ? { kind: req.kind, plan_at: req.plan_at } : {}), ...(req.kind === 'reschedule' ? { reschedule_at: req.reschedule_at } : {}),
   };
 }
 
