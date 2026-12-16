@@ -186,6 +186,18 @@ so = await signinOptions();
 const so2 = await signinOptions();
 check('a challenge issued to another browser (other cookie) → refused', (await signinVerify(so2.bind, await phone.get(so.publicKey))).status === 401);
 clearLimits();
+// RELOGIN-KEEP: a site switch that had to sign in on the way continues to that site's same page after a passkey too
+const T48 = 'c'.repeat(48);
+so = await signinOptions();
+v = await j(await signinVerify(so.bind, await phone.get(so.publicKey), `pg_open_next=${T48}; pg_open_page=${encodeURIComponent('/s/hp/settings/network')}`));
+check('passkey sign-in during a site switch → on to the ticket with the same page', v.status === 200 && v.next === `/console/open?t=${T48}&p=${encodeURIComponent('/s/hp/settings/network')}`, v.next);
+so = await signinOptions();
+v = await j(await signinVerify(so.bind, await phone.get(so.publicKey), `pg_open_next=${T48}; pg_open_page=${encodeURIComponent('//evil.com')}`));
+check('…a page outside the allow-list is dropped (the ticket only)', v.status === 200 && v.next === `/console/open?t=${T48}`, v.next);
+so = await signinOptions();
+v = await j(await signinVerify(so.bind, await phone.get(so.publicKey), `pg_open_next=${encodeURIComponent('//evil.com')}; pg_open_page=${encodeURIComponent('/s/hp/devices')}`));
+check('…a bad ticket → the account', v.status === 200 && v.next === '/account', v.next);
+clearLimits();
 const sx = async (opts: Record<string, unknown>, auth = phone) => { const s = await signinOptions(); return signinVerify(s.bind, await auth.get(s.publicKey, opts)); };
 check('wrong origin → refused', (await sx({ origin: 'https://evil.example' })).status === 401);
 check('wrong rpId → refused', (await sx({ rpId: 'evil.example' })).status === 401);
