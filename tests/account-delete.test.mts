@@ -160,9 +160,9 @@ check('deleteTenant (admin) also removes feedback and shares and ends pending si
 
 console.log('\nhalf-way failure: an audit line of what was done, no mail');
 const G = 'gus@x.test';
-account(G); seed(lic('gussite', G, { plan: 'home', expires_at: new Date(Date.now() - DAY).toISOString() }));
+account(G); await setPassword(G, 'gus long password 123'); const gSec = newSecret(); const gCodes = (await enableMfa(G, gSec, await totpAt(gSec, stepOf(Date.now()))))!; seed(lic('gussite', G, { plan: 'home', expires_at: new Date(Date.now() - DAY).toISOString() }));
 const gS = await createSession(G);
-await stepUpByMail(gS, G);
+await stepApi(gS, { action: 'verify', code: gCodes[0] });
 const realFetch = globalThis.fetch;
 // the store refuses to delete G's two-step record (KV: DELETE …/values/mfa:…; D1: DELETE … with that key)
 (globalThis as any).fetch = async (url: string, init: any = {}) => {
@@ -176,6 +176,26 @@ const partial = await j(await del(gS, { confirm: G }));
 const pa = audits().find((e) => e.action === 'account.delete.partial' && e.email === G);
 check('500 partial, the account itself is still there (it goes last)', partial.status === 500 && partial.error === 'partial' && kv.has('account:' + G), JSON.stringify(partial));
 check('audit account.delete.partial says what was done and where it stopped', !!pa && /licenses/.test(pa.detail) && /sessions/.test(pa.detail) && /stopped at two-step/.test(pa.detail), pa?.detail);
+check('…the password went BEFORE the two-step secret (a half-deleted account never keeps a password without its second step)',
+  !!pa && /password/.test(pa.detail.split('·')[0]) && !kv.has('password:' + G) && kv.has('mfa:' + G), pa?.detail);
+
+console.log('\na repeated delete after a half-way failure removes everything (also the shares of its own sites)');
+const H = 'hal@x.test';
+account(H); seed(lic('halsite', H, { plan: 'home', expires_at: new Date(Date.now() - DAY).toISOString() }));
+put(`share:halsite:${B}`, { site_id: 'halsite', owner_email: H, email: B, role: 'viewer', state: 'active' });
+put('shares:by-email:' + B, ['othersite', 'halsite']);
+const realFetch2 = globalThis.fetch;
+(globalThis as any).fetch = async (url: string, init: any = {}) => {
+  const u = decodeURIComponent(String(url));
+  if ((init.method === 'DELETE' && u.includes(`/values/share:halsite:${B}`)) || (typeof init.body === 'string' && init.body.includes('DELETE') && init.body.includes(`share:halsite:${B}`))) return new Response('{}', { status: 500 });
+  return realFetch2(url, init);
+};
+const h1 = await deleteTenant(H, H, ADMIN);
+(globalThis as any).fetch = realFetch2;
+check('first try stops half-way (500 partial)', !h1.ok && h1.status === 500 && h1.error === 'partial');
+const h2 = await deleteTenant(H, H, ADMIN);
+check('the second try removes the rest: license, the share of its site and that site in Bob\'s index, the account',
+  h2.ok && !kv.has('license:halsite') && !kv.has(`share:halsite:${B}`) && kv.get('shares:by-email:' + B) === JSON.stringify(['othersite']) && !kv.has('account:' + H), JSON.stringify(h2));
 check('…no confirmation mail, no account.delete line', mails.length === gMails && !audits().some((e) => e.action === 'account.delete' && e.email === G));
 
 console.log('\nthe card on the Account tab (server render): inline, says what happens to a license');

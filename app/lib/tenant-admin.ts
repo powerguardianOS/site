@@ -24,8 +24,8 @@ const findTenant = async (target: string) => (await loadTenants()).find((t) => t
 const ownLicenses = async (target: string) => (await getLicenses()).filter((l) => l.email.toLowerCase() === target);
 
 // The removal itself, the same for the admin's "Delete customer" and the owner's own "Delete account". First every
-// sign-in still in progress stops working (links, mail codes, two-step pages started before now), then licenses (they
-// hold the secrets), the account last, so a failure half-way leaves a tenant that can simply be deleted again. A
+// sign-in still in progress stops working (links, mail codes, two-step pages started before now), then shares and
+// licenses (they hold the secrets), the password before the second step, the account last, so a failure half-way leaves a tenant that can simply be deleted again. A
 // failure half-way writes `<action>.partial` to the audit log with what was done and where it stopped, and throws.
 type By = { actor: string; role: 'owner' | 'admin'; action: 'account.delete' | 'tenant.delete' };
 class PurgeFailed extends Error {}
@@ -43,19 +43,20 @@ async function purgeTenant(target: string, licenses: LicenseRecord[], by: By): P
     done.push(name);
   };
   await step('sign-ins', () => bumpSignInEpoch(target));
+  // Shares before licenses: the licenses are how the shares of its own sites are found, also on a repeated delete.
+  await step('shares', () => deleteSharesOf(target, licenses.map((l) => l.id))); // SHARE-1, both directions
   await step(`${licenses.length} licenses`, async () => {
     for (const l of licenses) {
       await deleteSiteStatus(l.id);
       await deleteLicense(l.id);
     }
   });
-  await step('shares', () => deleteSharesOf(target, licenses.map((l) => l.id))); // SHARE-1, both directions
   await step('feedback', () => deleteFeedbackOf(target));                         // FEEDBACK-1
   await step('passkeys', () => deleteAllPasskeys(target)); // PASSKEYS-1: a new account under this address never inherits them
   await step('sessions', () => revokeAllSessions(target)); // B2 (SESSIONS-1): its signed-in browsers end at once
   await step('activity', () => deleteActivity(target));
-  await step('two-step', () => deleteMfa(target));         // authenticator secret and recovery codes
-  await step('password', () => deletePassword(target));    // CLOUD-AUTH
+  await step('password', () => deletePassword(target));    // CLOUD-AUTH; before the second step, so a half-deleted
+  await step('two-step', () => deleteMfa(target));         // account never keeps a password without it
   await step('account', () => deleteAccount(target));
   return licenses.length;
 }
