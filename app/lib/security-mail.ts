@@ -3,6 +3,7 @@
 // Sent after the change: a mail that fails is logged and never undoes or blocks it.
 import { sendEmail } from '@/app/lib/email';
 import { siteBase } from '@/app/lib/host';
+import { CONTACT_EMAIL } from '@/app/lib/contact';
 
 export type SecurityEvent = 'passkey.add' | 'totp.on' | 'passkey.cloned' | 'password.set' | 'password.change' | 'password.remove';
 const SUBJECT: Record<SecurityEvent, string> = {
@@ -41,6 +42,25 @@ export async function securityMail(email: string, kind: SecurityEvent, ctx: { na
     + '\n\n' + url + '\n\n— PowerGuardian';
   try {
     await sendEmail(email, SUBJECT[kind], text, { heading: SUBJECT[kind], button: { label: 'Open Sign-in & security', url } });
+  } catch (e) {
+    console.error('[security-mail] not sent:', e instanceof Error ? e.message : 'error');
+  }
+}
+
+// DEL-1: the last mail to an address whose owner deleted the account: what went, which licenses ended, how to come
+// back, and whom to tell when it was not them. Sent after the removal; a mail that fails never undoes it.
+export async function accountDeletedMail(email: string, ended: { plan: string; site_name: string | null; expires_at: string | null }[], ctx: { device?: string; place?: string; ip?: string } = {}): Promise<void> {
+  const subject = 'Your PowerGuardian account was deleted';
+  const from = [ctx.device, ctx.place, ctx.ip].filter(Boolean).join(' · ');
+  const lic = ended.map((l) => `- ${l.site_name || 'Unnamed site'} (${l.plan.charAt(0).toUpperCase() + l.plan.slice(1)}${l.expires_at ? `, would have run until ${new Date(l.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Amsterdam' })}` : ''})`).join('\n');
+  const text = 'Your account and everything in it were deleted: your sites and their licenses, passkeys, password, two-step settings and sign-in history. All devices were signed out.'
+    + (from ? `\nFrom: ${from}.` : '')
+    + (ended.length ? `\n\nThese licenses ended with it and cannot be restored:\n${lic}\nControllers that used them are no longer linked to PowerGuardian Cloud; they keep protecting your equipment locally.` : '')
+    + '\n\nYou can sign up again with this address at any time; that starts a new, empty account.'
+    + `\n\nIf you did not do this, contact us right away: ${CONTACT_EMAIL}`
+    + '\n\n— PowerGuardian';
+  try {
+    await sendEmail(email, subject, text, { heading: subject });
   } catch (e) {
     console.error('[security-mail] not sent:', e instanceof Error ? e.message : 'error');
   }

@@ -29,6 +29,7 @@ export const FAQ: FaqSection[] = [
       { q: "How does the cloud connect to my local Controller?", a: "Via Cloudflare Tunnel — a secure outbound-only connection. No open ports or firewall rules required on your side." },
       { q: "How do I link my license to the Controller?", a: "Go to Settings → License in the Controller UI, click Link License, enter your email, and enter the 6-digit code we email you." },
       { q: "What happens if my license ends?", a: "Your Controller keeps running locally and keeps protecting your equipment: the shutdown protection never stops. The license status changes to expired and cloud features (remote access, cloud sync) pause until you renew. Online purchase is not open yet; contact us to renew." },
+      { q: "Can I delete my account?", a: "Yes, at any time: Account → Delete account. Type your email address and confirm it is you. Your account, sites, licenses, passkeys, password and sign-in history are deleted at once, every device is signed out and we email you a confirmation. A license that is still running ends with the account and cannot be restored; your Controller keeps protecting your equipment locally. Our security log keeps its entries about the account, including the deletion itself, for up to 13 months; then they are removed automatically." },
     ],
   },
 ];

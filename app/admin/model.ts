@@ -252,6 +252,7 @@ const VERB: Record<string, string> = {
   'copy.remove': 'switched off a copy',
   'token.rotate': 'rotated a license token',
   'tenant.delete': 'deleted a customer',
+  'account.delete': 'deleted their own account',
   'lease.offline': 'issued a 12-month offline lease',
 };
 
