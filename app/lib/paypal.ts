@@ -85,6 +85,9 @@ export async function capturePayPalOrder(orderId: string): Promise<PayPalOrder> 
       'Content-Type': 'application/json',
     },
   });
+  // A 5xx, a dropped connection or an unreadable answer may still mean PayPal captured: the caller must not treat it as
+  // "not paid" (app/lib/purchase.ts keeps the order's claim and a retry reads the order back).
+  if (response.status >= 500) throw new Error(`PayPal capture answered ${response.status}`);
   return readOrder(await response.json());
 }
 

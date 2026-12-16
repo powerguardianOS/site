@@ -7,7 +7,15 @@ export type AddonResult<T = unknown> =
   | { ok: true; value: T }
   | { ok: false; status: number; error: string; message: string };
 
-const fail = (status: number, error: string, message: string): AddonResult<never> => ({ ok: false, status, error, message });
+const fail = (status: number, error: string, message: string) => ({ ok: false as const, status, error, message });
+
+// Whether `parent` can take connector add-ons; null when it can. Also asked before a paid add-on is captured.
+export function addonParentProblem(parent: LicenseRecord | undefined): Extract<AddonResult, { ok: false }> | null {
+  if (!parent || parent.plan === 'addon_connector') return fail(404, 'parent_not_found', 'That site license does not exist.');
+  if (parent.status === 'revoked') return fail(409, 'parent_revoked', 'This site’s license is revoked. Reactivate it before adding connectors.');
+  if (parent.connector_limit === 0) return fail(409, 'unlimited', 'This site already has unlimited connectors.');
+  return null;
+}
 
 // Extra connectors for ONE site: a separate license that points at the site's
 // license and carries its own end date.
@@ -19,9 +27,8 @@ export async function createAddon(input: {
   }
   const all = await getLicenses();
   const parent = all.find((l) => l.id === input.parent_id);
-  if (!parent || parent.plan === 'addon_connector') return fail(404, 'parent_not_found', 'That site license does not exist.');
-  if (parent.status === 'revoked') return fail(409, 'parent_revoked', 'This site’s license is revoked. Reactivate it before adding connectors.');
-  if (parent.connector_limit === 0) return fail(409, 'unlimited', 'This site already has unlimited connectors.');
+  const problem = addonParentProblem(parent);
+  if (problem || !parent) return problem!;
 
   const created = await createLicense({
     email: parent.email, plan: 'addon_connector', site_id: parent.site_id, parent_id: parent.id,

@@ -4,6 +4,8 @@ import { checkoutClosed, checkoutOpen } from '@/app/lib/paypal';
 import { fulfilPurchase } from '@/app/lib/purchase';
 import { sendEmail } from '@/app/lib/email';
 import { PRICING } from '@/app/lib/pricing';
+import { getSession } from '@/app/lib/session';
+import { requestCookie } from '@/app/lib/owner';
 
 export async function POST(req: NextRequest) {
   if (!checkoutOpen()) return checkoutClosed();
@@ -15,7 +17,9 @@ export async function POST(req: NextRequest) {
 
   try {
     // The client's idea of the plan is ignored on purpose: the order itself says what was bought.
-    const r = await fulfilPurchase(orderID);
+    // An add-on must go to a site of the signed-in buyer (checked before PayPal captures anything).
+    const buyer = await getSession(requestCookie(req, 'pg_session')).catch(() => null);
+    const r = await fulfilPurchase(orderID, buyer);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
 
     const what = r.plan === 'addon_connector' ? 'connector add-on' : `${PRICING[r.plan].name} licence`;

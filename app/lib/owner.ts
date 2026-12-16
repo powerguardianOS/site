@@ -2,7 +2,7 @@ import { getSessionInfo, hashId } from '@/app/lib/session';
 import { clientInfo } from '@/app/lib/client-info';
 import { sendEmail } from '@/app/lib/email';
 
-function requestCookie(request: Request, name: string): string {
+export function requestCookie(request: Request, name: string): string {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
     const [k, ...v] = part.trim().split('=');
     if (k === name) { try { return decodeURIComponent(v.join('=')); } catch { return ''; } }
