@@ -1,9 +1,10 @@
-import { get, seed, lic, check, done, DAY } from './harness.mts';
+import { get, seed, lic, check, done, DAY, kv, mails } from './harness.mts';
 
 process.env.PAYPAL_CLIENT_ID = 'id'; process.env.PAYPAL_CLIENT_SECRET = 's';
 // A tiny fake PayPal on top of the harness' KV/Brevo fetch.
 const orders = new Map<string, any>();
 let captures = 0;
+let strict = false, paypalDown = false; // strict: PayPal refuses a second capture of one order, as it does for real
 const base = globalThis.fetch;
 (globalThis as any).fetch = async (url: string, init: any = {}) => {
   const u = String(url);
@@ -12,6 +13,8 @@ const base = globalThis.fetch;
   const m = u.match(/orders\/([^/]+)(\/capture)?$/)!;
   const o = orders.get(decodeURIComponent(m[1]));
   if (!o) return Response.json({});
+  if (m[2] && paypalDown) return new Response('{}', { status: 503 });
+  if (m[2] && strict && o.status === 'COMPLETED') return Response.json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: 'ORDER_ALREADY_CAPTURED' }] }, { status: 422 });
   if (m[2]) { captures++; o.status = 'COMPLETED'; o.purchase_units[0].payments = { captures: [{ custom_id: o.purchase_units[0].custom_id, amount: o.purchase_units[0].amount }] }; }
   return Response.json(o);
 };
@@ -115,6 +118,34 @@ order('a2', 'addon_connector/year:ghost', '25.00');
 check('an add-on for a site that does not exist is refused', (await fulfilPurchase('a2') as any).error === 'parent_not_found');
 order('a3', 'addon_connector/year:site1', '5.00');
 check('an add-on at the wrong price is refused', (await fulfilPurchase('a3') as any).error === 'amount_mismatch');
+
+console.log('the same order captured twice at the same time (double click, two tabs, a retry)');
+const licencesOf = (id: string) => [...kv.keys()].filter((k) => k.startsWith('license:')).map((k) => JSON.parse(kv.get(k)!)).filter((l: any) => l.notes === 'paypal:' + id);
+order('race1', 'pro/year', '149.00');
+const purchaseMails = () => mails.filter((m) => m.subject === 'Your PowerGuardian purchase is active').length;
+const mailsBefore = purchaseMails();
+const [ra, rb] = await Promise.all([capture('race1'), capture('race1')]);
+const both = [await ra.json(), await rb.json()];
+check('two capture-order requests at once → one licence, the other already_fulfilled',
+  licencesOf('race1').length === 1 && both.filter((b) => b.ok).length === 1 && both.some((b) => b.error === 'already_fulfilled'), JSON.stringify(both));
+check('…and one purchase mail', purchaseMails() === mailsBefore + 1, String(purchaseMails() - mailsBefore));
+order('race2', 'home/year', '49.00');
+const five = await Promise.all([1, 2, 3, 4, 5].map(() => fulfilPurchase('race2')));
+check('five at once → still one licence', licencesOf('race2').length === 1 && five.filter((x) => x.ok).length === 1);
+// PayPal itself refuses a second capture (422 ORDER_ALREADY_CAPTURED): also then never a second licence.
+strict = true;
+order('race3', 'pro/year', '149.00');
+const three = await Promise.all([1, 2, 3].map(() => fulfilPurchase('race3')));
+check('PayPal refusing the second capture: one licence, the others refused', licencesOf('race3').length === 1 && three.filter((x) => x.ok).length === 1);
+strict = false;
+// A capture that fails (PayPal down) does not lock the order: the customer's retry still gets the licence.
+order('race4', 'home/year', '49.00');
+paypalDown = true;
+const down = await fulfilPurchase('race4');
+paypalDown = false;
+const retry = await fulfilPurchase('race4');
+check('a failed capture frees the order: the retry is fulfilled once', !down.ok && retry.ok && licencesOf('race4').length === 1, JSON.stringify([down, retry]));
+check('…after which it is already_fulfilled', (await fulfilPurchase('race4') as any).error === 'already_fulfilled' || (await fulfilPurchase('race4') as any).error === 'order_not_approved');
 
 console.log('existing customers keep their deal');
 const now1 = get('license:site1');

@@ -180,6 +180,29 @@ export async function kvTake(key: string): Promise<boolean> {
   return true;
 }
 
+// Claims a key for one caller: true for exactly one of several parallel callers while the claim lives (ttl), such as
+// one fulfilment per PayPal order. D1 (d1, dual): one conditional INSERT decides (atomic; only an expired claim can be
+// taken again); dual writes the KV copy too. KV alone has no atomic write: like kvTake, each caller writes its own claim
+// and reads it back, and only the claim that stayed wins; that closes the window at one edge location, not a lock.
+export async function kvClaim(key: string, ttlSeconds: number): Promise<boolean> {
+  const b = kvBackend();
+  const ttl = ttlOf(ttlSeconds);
+  const me = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+  if (b !== 'kv') {
+    const res = await d1Query(
+      'INSERT INTO kv (key, value, expires_at) VALUES (?1, ?2, CAST(?3 AS INTEGER)) ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at '
+      + 'WHERE kv.expires_at IS NOT NULL AND kv.expires_at <= CAST(?4 AS INTEGER)',
+      [key, me, String(nowS() + ttl), String(nowS())],
+    );
+    const won = (res.meta?.changes ?? 0) > 0;
+    if (won && b === 'dual') await wkvPut(key, me, ttl);
+    return won;
+  }
+  if ((await wkvGet(key)) !== null) return false;
+  await wkvPut(key, me, ttl);
+  return (await wkvGet(key)) === me;
+}
+
 // Key names with this prefix, sorted (as KV lists them), at most `limit` (one page, as the callers have always used).
 export async function kvList(prefix: string, limit = 1000): Promise<string[]> {
   const b = kvBackend();

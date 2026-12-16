@@ -3,6 +3,7 @@ import { PRICING, isPeriod, isPricedPlan, priceOf, yearEnd } from '@/app/lib/pri
 import type { Period, PricedPlan } from '@/app/lib/pricing';
 import { createLicense, getLicenses } from '@/app/lib/license-db';
 import { createAddon } from '@/app/lib/addons';
+import { kvClaim, kvDel } from '@/app/lib/kv';
 
 export type Purchase =
   | { ok: true; email: string; plan: PricedPlan; period: Period; expires_at: string; license_id: string }
@@ -33,10 +34,23 @@ export async function fulfilPurchase(orderID: string): Promise<Purchase> {
   if (order.currency !== 'EUR' || Number(order.amount) !== price) return fail(400, 'amount_mismatch');
 
   if ((await getLicenses()).some((l) => l.notes === `paypal:${orderID}`)) return fail(409, 'already_fulfilled');
+  // Two requests for one order at once (a double click, two tabs, a retry) both get past the check above: only the one
+  // that claims the order goes on. A capture that fails frees the claim, so a retry still works; once the licence
+  // exists the check above answers. The claim outlives any capture (10 minutes) and then expires by itself.
+  const claim = `paypal:claim:${orderID}`;
+  if (!(await kvClaim(claim, 600))) return fail(409, 'already_fulfilled');
 
-  const paid = await capturePayPalOrder(orderID);
-  if (paid.status !== 'COMPLETED') return fail(402, 'payment_not_completed');
-  if (paid.currency !== 'EUR' || Number(paid.amount) !== price) return fail(400, 'amount_mismatch');
+  let paid;
+  try {
+    paid = await capturePayPalOrder(orderID);
+  } catch (e) {
+    await kvDel(claim).catch(() => {});
+    throw e;
+  }
+  if (paid.status !== 'COMPLETED' || paid.currency !== 'EUR' || Number(paid.amount) !== price) {
+    await kvDel(claim).catch(() => {});
+    return paid.status !== 'COMPLETED' ? fail(402, 'payment_not_completed') : fail(400, 'amount_mismatch');
+  }
 
   // A purchase is a one-off payment for one year: the licence runs 12 calendar months from now.
   const notes = `paypal:${orderID}`;
