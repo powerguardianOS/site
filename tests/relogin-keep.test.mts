@@ -57,6 +57,7 @@ const src = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
 const h = 'sha256-' + Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(src))).toString('base64');
 check('…its script is allowed only by its own hash (no inline script otherwise, no connect, no frames)', csp.includes(`script-src '${h}'`) && !csp.includes('unsafe-inline\'; script') && csp.includes("default-src 'none'") && csp.includes("frame-ancestors 'none'"), csp);
 check('…and works without script too (a Sign in link, the ticket already remembered)', html.includes('href="/login?next=console"'));
+check('…and drops a page left from an earlier, abandoned switch (no-script sign-in never lands on another site\'s page)', cookieVal(r, 'pg_open_page') === '');
 let went = await runHop(html, `${SITE}/console/open?t=${t}#${PAGE}`);
 check('the script hands the page over as ?p= (same path, no other host)', went === `/console/open?t=${t}&p=${encodeURIComponent(PAGE)}`, went);
 r = await open(SITE + went);

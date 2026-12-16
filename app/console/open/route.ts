@@ -64,6 +64,7 @@ export async function GET(request: Request) {
         `<script>${KEEP_PAGE}</script>`,
         { 'Content-Security-Policy': CSP.replace("default-src 'none';", `default-src 'none'; script-src '${await keepPageHash()}';`) });
       r.headers.append('Set-Cookie', openCookie(t));
+      r.headers.append('Set-Cookie', pageCookie('')); // a page from an earlier, abandoned switch never rides on this ticket
       return r;
     }
     const h = new Headers({ Location: '/login?next=console', 'Cache-Control': 'no-store' });
