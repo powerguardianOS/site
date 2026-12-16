@@ -2,11 +2,13 @@ export const runtime = 'edge';
 
 // DEL-1 (right to erasure): the owner deletes their own account from the Account tab. Signed-in owner, JSON + same
 // origin (ownerGuard); always the session's own account, never one named in the request.
-//   POST { confirm: '<the account's e-mail>', end_licenses?: true }
+//   POST { confirm: '<the account's e-mail>', end_licenses?: ['<license id>', …] }   (the running licenses the page showed)
 //     → 200 { deleted: true }                         everything is gone, this browser is signed out
 //     → 400 confirmation_mismatch                     the typed address is not this account's
 //     → 409 licenses_running { licenses }             site licenses still run: they end too, so the page asks first
+//     → 409 licenses_changed { licenses }             end_licenses is not the set that runs now: the page shows the new list
 //     → 403 step_up                                   the fresh step-up (app/lib/step-up.ts) is missing; it is used up here
+//     → 500 partial                                   stopped half-way: audited as account.delete.partial, no mail
 // The removal is deleteTenant's (app/lib/tenant-admin.ts). Audited (account.delete, in the admin's audit log: the
 // owner's own activity list is deleted with the account) and confirmed by mail.
 import { ownerGuard } from '@/app/lib/owner';

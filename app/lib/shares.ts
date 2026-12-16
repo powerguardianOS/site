@@ -7,7 +7,7 @@
 //     stored hashed; it expires after 7 days; accepting a token for site A never yields site B;
 //   - a revoked or expired share decides nothing: siteAccess answers null, the same as for a stranger;
 //   - every console opening is audited per site (logConsoleAccess), so the owner sees who opened which console when.
-import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
+import { kvGet, kvPut, kvDel, kvList } from '@/app/lib/kv';
 import { getLicense, type LicenseRecord } from '@/app/lib/license-db';
 import { logAudit } from '@/app/lib/audit';
 
@@ -125,6 +125,26 @@ export async function deleteShare(owner: string, siteId: string, invitee: string
   if (!(await ownedSite(owner, siteId))) return false;
   await kvDel(key(siteId, invitee));
   return true;
+}
+
+// DEL-1: what SHARE-1 holds for an account that is deleted: its invitations to other people's sites (and its index),
+// and the shares of its own sites (ownSiteIds), also out of the invitees' indexes.
+export async function deleteSharesOf(email: string, ownSiteIds: string[]): Promise<void> {
+  const e = email.toLowerCase();
+  const raw = await kvGet(byEmail(e));
+  for (const siteId of (raw ? JSON.parse(raw) : []) as string[]) await kvDel(key(siteId, e));
+  await kvDel(byEmail(e));
+  for (const siteId of ownSiteIds) {
+    const prefix = `share:${siteId}:`;
+    for (const k of await kvList(prefix)) {
+      const invitee = k.slice(prefix.length);
+      await kvDel(k);
+      const idx = await kvGet(byEmail(invitee));
+      if (!idx) continue;
+      const left = (JSON.parse(idx) as string[]).filter((x) => x !== siteId);
+      if (left.length) await kvPut(byEmail(invitee), JSON.stringify(left)); else await kvDel(byEmail(invitee));
+    }
+  }
 }
 
 // Every console opening (portal, site switcher, later a share), per site: who, how, when. Shown to the site's owner.

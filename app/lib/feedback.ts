@@ -16,7 +16,7 @@
 // Admin changes go to the root of a merge chain only, and re-read the item just before writing. A merge re-points
 // everything merged into the item to the new root, so chains stay one level deep; older or racing deeper chains are
 // still followed, up to MAX_CHAIN steps.
-import { kvGetMany, kvList, kvListValues, kvPut } from '@/app/lib/kv';
+import { kvDel, kvGetMany, kvList, kvListValues, kvPut } from '@/app/lib/kv';
 import { rateLimited } from '@/app/lib/ratelimit';
 import { readCapped } from '@/app/lib/body';
 import { notifyAdmin, type AdminNotice } from '@/app/lib/admin-notify';
@@ -209,6 +209,28 @@ export async function listOwn(email: string): Promise<OwnItem[]> {
   const mine = ids.map((id) => cache.get(id)).filter((x): x is FeedbackItem => !!x && x.email === email.toLowerCase());
   await loadChains(mine, cache);
   return mine.map((it) => ownView(it, (id) => cache.get(id)));
+}
+
+// DEL-1: the items of an account that is deleted, and its own list. An item that other items were merged into stays as
+// an empty shell (no address, text, license, version or report id): their status and later replies still come from it.
+export async function deleteFeedbackOf(email: string): Promise<void> {
+  const e = email.toLowerCase();
+  const keys = await kvList(acctPrefix(e), 1000);
+  const all = (await kvListValues(ITEM, ALL_MAX)).entries
+    .map(([, v]) => { try { return JSON.parse(v) as FeedbackItem; } catch { return null; } })
+    .filter((x): x is FeedbackItem => !!x);
+  const roots = new Set(all.map((x) => x.merged_into).filter(Boolean));
+  const byId = new Map(all.map((x) => [x.id, x]));
+  const ids = new Set([...keys.map((k) => k.slice(k.lastIndexOf(':') + 1)), ...all.filter((x) => x.email === e).map((x) => x.id)]);
+  for (const id of ids) {
+    const it = byId.get(id) ?? (await getItem(id));
+    if (!it || it.email !== e) continue;
+    if (!roots.has(id)) { await kvDel(ITEM + id); continue; }
+    const shell: FeedbackItem = { ...it, email: '', text: '(removed: the account was deleted)' };
+    delete shell.license_id; delete shell.version; delete shell.report_id;
+    await putItem(shell);
+  }
+  for (const k of keys) await kvDel(k);
 }
 
 // ------------------------------------------------------------------ admin

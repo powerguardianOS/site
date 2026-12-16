@@ -5,10 +5,13 @@ import { deleteSiteStatus } from '@/app/lib/site-status';
 import { deleteBlocker, licenseState, loadTenants } from '@/app/lib/tenants';
 import { deleteAllPasskeys } from '@/app/lib/passkeys';
 import { revokeAllSessions } from '@/app/lib/session';
-import { deleteActivity } from '@/app/lib/audit';
+import { deleteActivity, logAudit } from '@/app/lib/audit';
 import { deleteMfa } from '@/app/lib/mfa';
 import { deletePassword } from '@/app/lib/password';
 import { STEP_UP_REQUIRED } from '@/app/lib/step-up';
+import { bumpSignInEpoch } from '@/app/lib/signin-code';
+import { deleteSharesOf } from '@/app/lib/shares';
+import { deleteFeedbackOf } from '@/app/lib/feedback';
 
 export type DeleteResult =
   | { ok: true; licenses: number }
@@ -20,21 +23,45 @@ const findTenant = async (target: string) => (await loadTenants()).find((t) => t
 // Every license of one address, add-ons included (the owner's path: no site statuses of all tenants, as loadTenants reads).
 const ownLicenses = async (target: string) => (await getLicenses()).filter((l) => l.email.toLowerCase() === target);
 
-// The removal itself, the same for the admin's "Delete customer" and the owner's own "Delete account". Order: licenses
-// first (they hold the secrets), account last, so a failure half-way leaves a tenant that can simply be deleted again.
-async function purgeTenant(target: string, licenses: LicenseRecord[]): Promise<number> {
-  for (const l of licenses) {
-    await deleteSiteStatus(l.id);
-    await deleteLicense(l.id);
-  }
-  await deleteAllPasskeys(target); // PASSKEYS-1: a new account under this address never inherits them
-  await revokeAllSessions(target);  // B2 (SESSIONS-1): its signed-in browsers end at once
-  await deleteActivity(target);     // …and its activity list goes
-  await deleteMfa(target);          // …and its authenticator secret and recovery codes
-  await deletePassword(target);     // CLOUD-AUTH: …and its password
-  await deleteAccount(target);
+// The removal itself, the same for the admin's "Delete customer" and the owner's own "Delete account". First every
+// sign-in still in progress stops working (links, mail codes, two-step pages started before now), then licenses (they
+// hold the secrets), the account last, so a failure half-way leaves a tenant that can simply be deleted again. A
+// failure half-way writes `<action>.partial` to the audit log with what was done and where it stopped, and throws.
+type By = { actor: string; role: 'owner' | 'admin'; action: 'account.delete' | 'tenant.delete' };
+class PurgeFailed extends Error {}
+const PARTIAL = { ok: false as const, status: 500, error: 'partial', message: 'Not everything could be deleted. Try again; what is left will be removed.' };
+
+async function purgeTenant(target: string, licenses: LicenseRecord[], by: By): Promise<number> {
+  const done: string[] = [];
+  const step = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch {
+      await logAudit({ actor: by.actor, role: by.role, action: `${by.action}.partial`, email: target, detail: `done: ${done.join(', ') || 'nothing'} · stopped at ${name}` });
+      throw new PurgeFailed(name);
+    }
+    done.push(name);
+  };
+  await step('sign-ins', () => bumpSignInEpoch(target));
+  await step(`${licenses.length} licenses`, async () => {
+    for (const l of licenses) {
+      await deleteSiteStatus(l.id);
+      await deleteLicense(l.id);
+    }
+  });
+  await step('shares', () => deleteSharesOf(target, licenses.map((l) => l.id))); // SHARE-1, both directions
+  await step('feedback', () => deleteFeedbackOf(target));                         // FEEDBACK-1
+  await step('passkeys', () => deleteAllPasskeys(target)); // PASSKEYS-1: a new account under this address never inherits them
+  await step('sessions', () => revokeAllSessions(target)); // B2 (SESSIONS-1): its signed-in browsers end at once
+  await step('activity', () => deleteActivity(target));
+  await step('two-step', () => deleteMfa(target));         // authenticator secret and recovery codes
+  await step('password', () => deletePassword(target));    // CLOUD-AUTH
+  await step('account', () => deleteAccount(target));
   return licenses.length;
 }
+const purge = async (target: string, licenses: LicenseRecord[], by: By): Promise<number | null> => {
+  try { return await purgeTenant(target, licenses, by); } catch (e) { if (e instanceof PurgeFailed) return null; throw e; }
+};
 
 // Removes a tenant's account, licenses (with their token index) and stored site
 // status. Refuses while anything is still in use, and never deletes the admin's
@@ -54,7 +81,8 @@ export async function deleteTenant(email: string, confirm: unknown, adminEmail: 
     const blocker = deleteBlocker(tenant);
     if (blocker) return { ok: false, status: 409, error: 'in_use', message: blocker };
   }
-  return { ok: true, licenses: await purgeTenant(target, tenant?.licenses ?? []) };
+  const n = await purge(target, tenant?.licenses ?? [], { actor: adminEmail ?? 'admin', role: 'admin', action: 'tenant.delete' });
+  return n === null ? PARTIAL : { ok: true, licenses: n };
 }
 
 // DEL-1: what the owner loses by deleting their own account: every site license that still runs (paid or not).
@@ -75,7 +103,7 @@ export type OwnDeleteResult =
 
 // DEL-1 (right to erasure): the signed-in owner deletes their own account. The same removal as deleteTenant, but
 // licenses that still run do not block it (the owner cannot revoke them): they end with the account, and only after
-// the owner saw that and said so (endLicenses). takeStepUp uses up the session's fresh step-up (app/lib/step-up.ts):
+// the owner saw that list and sent its ids back (endLicenses); a list that changed meanwhile is refused. takeStepUp uses up the session's fresh step-up (app/lib/step-up.ts):
 // without it nothing is removed. It is asked last, so a typo in the address does not cost the confirmation.
 export async function deleteOwnAccount(email: string, confirm: unknown, endLicenses: unknown, adminEmail: string | undefined,
   takeStepUp: () => Promise<boolean>): Promise<OwnDeleteResult> {
@@ -86,9 +114,14 @@ export async function deleteOwnAccount(email: string, confirm: unknown, endLicen
   }
   const mine = await ownLicenses(target);
   const running = runningLicenses(mine);
-  if (running.length && endLicenses !== true) {
+  const sent = Array.isArray(endLicenses) && endLicenses.every((x) => typeof x === 'string') ? new Set(endLicenses as string[]) : new Set<string>();
+  if (running.length && !sent.size) {
     return { ok: false, status: 409, error: 'licenses_running', message: 'Your running licenses end when the account is deleted. Confirm that first.', licenses: running };
   }
+  if (sent.size !== running.length || running.some((l) => !sent.has(l.id))) {
+    return { ok: false, status: 409, error: 'licenses_changed', message: 'Your licenses changed. Check the list again.', licenses: running };
+  }
   if (!(await takeStepUp())) return { ok: false, status: 403, ...STEP_UP_REQUIRED };
-  return { ok: true, licenses: await purgeTenant(target, mine), ended: running };
+  const n = await purge(target, mine, { actor: target, role: 'owner', action: 'account.delete' });
+  return n === null ? PARTIAL : { ok: true, licenses: n, ended: running };
 }

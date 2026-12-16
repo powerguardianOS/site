@@ -29,7 +29,7 @@ export default function DeleteAccountCard({ email, licenses: initial }: { email:
 
   const run = async () => {
     setBusy(true); setError('');
-    const r = await postJson('/api/account/delete', { confirm: typed, end_licenses: ack });
+    const r = await postJson('/api/account/delete', { confirm: typed, end_licenses: ack ? licenses.map((l) => l.id) : [] });
     setBusy(false);
     if (r.ok) { setDeleted(true); return; }
     if (r.status === 403 && r.data.error === 'step_up') { setStepUp(true); return; }
