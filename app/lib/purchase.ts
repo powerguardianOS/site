@@ -3,7 +3,8 @@ import { PRICING, isPeriod, isPricedPlan, priceOf, yearEnd } from '@/app/lib/pri
 import type { Period, PricedPlan } from '@/app/lib/pricing';
 import { createLicense, getLicenses } from '@/app/lib/license-db';
 import { addonParentProblem, createAddon } from '@/app/lib/addons';
-import { kvClaim, kvDel, kvGet, kvPut } from '@/app/lib/kv';
+import { kvAtomic, kvClaim, kvDel, kvGet, kvPut, kvSwap } from '@/app/lib/kv';
+import { logAudit } from '@/app/lib/audit';
 
 export type Purchase =
   | { ok: true; email: string; plan: PricedPlan; period: Period; expires_at: string; license_id: string }
@@ -24,17 +25,24 @@ export function parseCustomId(v: string): { plan: PricedPlan; period: Period; pa
 
 // Fulfil a PayPal order. The plan, the add-on's site and the price all come from PayPal's own record of the order
 // (set by create-order on the server) — nothing the browser sends decides what gets created. buyer: the signed-in
-// account, needed for an add-on (it must own the site).
+// account, needed for an add-on (it must own the site). Paid means: the order AND its capture are COMPLETED.
 //
 // One licence per order, also with parallel requests and lost answers. The order's claim (paypal:claim:<order>):
-//   absent        → free: whoever claims it (kvClaim) captures and fulfils;
-//   <random>      → someone is on it (in_progress); lives CLAIM_TTL_S, so a crashed attempt frees it by itself;
-//   'fulfilled'   → done for good (also after its licence was deleted with an account): already_fulfilled.
-// A capture PayPal clearly refused frees the claim at once. A capture that may have gone through (5xx, dropped
-// connection, unreadable answer) keeps it: the retry after it expired finds the order COMPLETED at PayPal and fulfils
-// it from PayPal's record of the order, without capturing again.
-export const CLAIM_TTL_S = 120;
+//   absent               → free: whoever claims it (kvClaim) captures and fulfils. An order that is already COMPLETED
+//                          at PayPal but was never claimed here is refused (it is not ours to fulfil, and nothing
+//                          about it is told back);
+//   pending:<ms>:<rand>  → a request is on it (in_progress). Older than STALE_MS it crashed: taken over (kvSwap);
+//   uncertain:<ms>       → our capture may have gone through (5xx, dropped connection, unreadable answer, a capture not
+//                          COMPLETED yet): a retry takes it over and, when PayPal shows the order and its capture
+//                          COMPLETED, fulfils it from PayPal's record without capturing again;
+//   fulfilled            → done for good (also after its licence was deleted with an account): already_fulfilled.
+// Taking over needs an atomic swap (D1: KV_BACKEND d1 or dual); on KV alone a held claim is simply refused.
+// A capture PayPal clearly refused frees the claim at once.
+export const CLAIM_TTL_S = 7 * 86_400;
+export const STALE_MS = 120_000; // longer than any request runs on the edge
 const FULFILLED = 'fulfilled';
+const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16).padStart(2, '0')).join('');
+const isStale = (v: string, now: number) => v.startsWith('uncertain:') || (v.startsWith('pending:') && now - Number(v.split(':')[1]) > STALE_MS);
 
 export async function fulfilPurchase(orderID: string, buyer?: string | null): Promise<Purchase> {
   const order = await getPayPalOrder(orderID);
@@ -47,27 +55,37 @@ export async function fulfilPurchase(orderID: string, buyer?: string | null): Pr
 
   const claim = `paypal:claim:${orderID}`;
   const all = await getLicenses();
-  if ((await kvGet(claim)) === FULFILLED || all.some((l) => l.notes === `paypal:${orderID}`)) return fail(409, 'already_fulfilled');
+  const current = await kvGet(claim);
+  if (current === FULFILLED || all.some((l) => l.notes === `paypal:${orderID}`)) return fail(409, 'already_fulfilled');
+  if (current === null && order.status === 'COMPLETED') return fail(409, 'order_not_approved'); // never claimed here
   // An add-on goes to a site of the signed-in buyer that can take one: checked before any money is taken.
   if (what.plan === 'addon_connector') {
     const parent = all.find((l) => l.id === what.parent);
     const problem = addonParentProblem(parent && buyer && parent.email.toLowerCase() === buyer.toLowerCase() ? parent : undefined);
     if (problem) return fail(problem.status, problem.error);
   }
-  if (!(await kvClaim(claim, CLAIM_TTL_S))) return fail(409, 'in_progress');
+  const now = Date.now();
+  const mine = `pending:${now}:${rand()}`;
+  const held = current === null ? await kvClaim(claim, CLAIM_TTL_S, mine)
+    : isStale(current, now) && kvAtomic() ? await kvSwap(claim, current, mine, CLAIM_TTL_S)
+    : false;
+  if (!held) return fail(409, 'in_progress');
+  const uncertain = () => kvPut(claim, `uncertain:${Date.now()}`, CLAIM_TTL_S).catch(() => {});
 
-  let paid = order; // COMPLETED: paid before (an earlier attempt's answer was lost); PayPal's record says what
+  let paid = order; // COMPLETED: our earlier capture went through but its answer was lost; PayPal's record says what
   if (order.status === 'APPROVED') {
     try {
       paid = await capturePayPalOrder(orderID);
     } catch {
-      return fail(502, 'capture_uncertain'); // the claim stays: see above
+      await uncertain();
+      return fail(502, 'capture_uncertain');
     }
     if (paid.status !== 'COMPLETED') {
       await kvDel(claim).catch(() => {});
       return fail(402, 'payment_not_completed');
     }
   }
+  if (paid.capture_status !== 'COMPLETED') { await uncertain(); return fail(402, 'payment_not_completed'); } // PENDING may still come
   if (paid.currency !== 'EUR' || Number(paid.amount) !== price || parseCustomId(paid.custom_id)?.plan !== what.plan) {
     await kvDel(claim).catch(() => {});
     return fail(400, 'amount_mismatch');
@@ -81,7 +99,7 @@ export async function fulfilPurchase(orderID: string, buyer?: string | null): Pr
   let license_id: string;
   if (what.plan === 'addon_connector') {
     const added = await createAddon({ parent_id: what.parent, connectors: PRICING.addon_connector.connectors, expires_at, notes });
-    if (!added.ok) return fail(added.status, added.error); // the claim stays until it expires; a retry reads the order back
+    if (!added.ok) return fail(added.status, added.error); // the claim stays; once stale, a retry reads the order back
     license_id = added.value.id;
   } else {
     license_id = (await createLicense({
@@ -89,6 +107,13 @@ export async function fulfilPurchase(orderID: string, buyer?: string | null): Pr
       connector_limit: PRICING[what.plan].connectors, expires_at, notes,
     })).id;
   }
-  await kvPut(claim, FULFILLED);
+  // The licence exists and its notes already block a second one: a marker that cannot be written is logged, never the
+  // buyer's problem.
+  try {
+    await kvPut(claim, FULFILLED);
+  } catch (e) {
+    console.error('[purchase] fulfilled marker not written:', e instanceof Error ? e.message : 'error');
+    await logAudit({ actor: 'paypal', role: 'system', action: 'paypal.marker_failed', license_id, detail: `order ${orderID}` });
+  }
   return { ...done, license_id };
 }

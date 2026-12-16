@@ -5,6 +5,7 @@ process.env.PAYPAL_CLIENT_ID = 'id'; process.env.PAYPAL_CLIENT_SECRET = 's';
 const orders = new Map<string, any>();
 let captures = 0;
 let strict = false, paypalDown = false; // strict: PayPal refuses a second capture of one order, as it does for real
+let captureStatus = 'COMPLETED'; // what PayPal says about the capture itself (PENDING, DECLINED, REFUNDED…)
 let declined = false, dropAfterCapture = false; // declined: a clean 422 (card refused); drop: PayPal captured, the answer never arrived
 const base = globalThis.fetch;
 (globalThis as any).fetch = async (url: string, init: any = {}) => {
@@ -17,17 +18,18 @@ const base = globalThis.fetch;
   if (m[2] && paypalDown) return new Response('{}', { status: 503 });
   if (m[2] && declined) return Response.json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: 'INSTRUMENT_DECLINED' }] }, { status: 422 });
   if (m[2] && strict && o.status === 'COMPLETED') return Response.json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: 'ORDER_ALREADY_CAPTURED' }] }, { status: 422 });
-  if (m[2]) { captures++; o.status = 'COMPLETED'; o.purchase_units[0].payments = { captures: [{ custom_id: o.purchase_units[0].custom_id, amount: o.purchase_units[0].amount }] }; }
+  if (m[2]) { captures++; o.status = 'COMPLETED'; o.purchase_units[0].payments = { captures: [{ status: captureStatus, custom_id: o.purchase_units[0].custom_id, amount: o.purchase_units[0].amount }] }; }
   if (m[2] && dropAfterCapture) throw new TypeError('fetch failed');
   return Response.json(o);
 };
 const order = (id: string, custom_id: string, value: string, status = 'APPROVED', payer = 'cust@x.nl') =>
   orders.set(id, { status, payer: { email_address: payer }, purchase_units: [{ custom_id, amount: { currency_code: 'EUR', value } }] });
 // An order PayPal already captured (paid), as GET /v2/checkout/orders/<id> then shows it.
-const paidOrder = (id: string, custom_id: string, value: string, payer = 'cust@x.nl') => {
+const paidOrder = (id: string, custom_id: string, value: string, payer = 'cust@x.nl', status = 'COMPLETED') => {
   order(id, custom_id, value, 'COMPLETED', payer);
-  const u = orders.get(id).purchase_units[0]; u.payments = { captures: [{ custom_id, amount: u.amount }] };
+  const u = orders.get(id).purchase_units[0]; u.payments = { captures: [{ status, custom_id, amount: u.amount }] };
 };
+const ATOMIC = process.env.KV_BACKEND !== 'kv'; // the recovery of a lost capture answer needs D1's atomic claim
 
 const { fulfilPurchase, parseCustomId } = await import('../app/lib/purchase.ts');
 const { PRICING, priceOf, yearEnd, isPeriod } = await import('../app/lib/pricing.ts');
@@ -173,45 +175,88 @@ const retry = await fulfilPurchase('race4');
 check('a declined capture frees the order: the retry is fulfilled once', !down.ok && (down as any).error === 'payment_not_completed' && retry.ok && licencesOf('race4').length === 1, JSON.stringify([down, retry]));
 check('…after which it is already_fulfilled', (await fulfilPurchase('race4') as any).error === 'already_fulfilled');
 
-console.log('paid at PayPal but no licence here: a retry fulfils it, once');
+console.log(`the capture itself must be COMPLETED (not PENDING, DECLINED, REFUNDED…)`);
+const licencesOf2 = (id: string) => [...kv.keys()].filter((k) => k.startsWith('license:')).map((k) => JSON.parse(kv.get(k)!)).filter((l: any) => l.notes === 'paypal:' + id);
+for (const st of ['PENDING', 'DECLINED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'FAILED', '']) {
+  captureStatus = st;
+  order('cs-' + st, 'home/year', '49.00');
+  const x = await fulfilPurchase('cs-' + st);
+  check(`order COMPLETED but its capture ${st || '(no status)'} → no licence`, !x.ok && licencesOf2('cs-' + st).length === 0, JSON.stringify(x));
+}
+captureStatus = 'COMPLETED';
+
+console.log(`\na lost capture answer (${ATOMIC ? 'D1: recovered' : 'KV only: refused, no atomic claim'})`);
 const claimOf = (id: string) => kv.get('paypal:claim:' + id);
-const expireClaim = (id: string) => kv.delete('paypal:claim:' + id); // the claim's TTL ran out
 order('drop1', 'pro/year', '149.00');
 dropAfterCapture = true;
 capBefore = captures;
 const dropped = await fulfilPurchase('drop1').catch((e) => ({ ok: false, status: 0, error: 'threw:' + e.message }));
 dropAfterCapture = false;
-check('the answer to the capture is lost (PayPal did capture): no licence yet, the claim STAYS', !dropped.ok && captures === capBefore + 1 && licencesOf('drop1').length === 0 && !!claimOf('drop1'), JSON.stringify(dropped));
-const early = await fulfilPurchase('drop1');
-check('a retry while the claim lives → 409 in_progress, no licence, no second capture', !early.ok && (early as any).error === 'in_progress' && licencesOf('drop1').length === 0 && captures === capBefore + 1);
-expireClaim('drop1');
-const late = await Promise.all([fulfilPurchase('drop1'), fulfilPurchase('drop1')]);
-check('after the claim expired, two retries at once: PayPal says COMPLETED → exactly one licence, never a second capture',
-  late.filter((x) => x.ok).length === 1 && licencesOf('drop1').length === 1 && captures === capBefore + 1, JSON.stringify(late));
-check('…for the payer, Pro, 12 months', get('license:' + (late.find((x) => x.ok) as any).license_id).email === 'cust@x.nl' && get('license:' + (late.find((x) => x.ok) as any).license_id).plan === 'pro');
-check('…the claim now says fulfilled, and a further retry is already_fulfilled', claimOf('drop1') === 'fulfilled' && (await fulfilPurchase('drop1') as any).error === 'already_fulfilled');
+check('the answer to the capture is lost (PayPal did capture): no licence yet, the claim stays (uncertain)', !dropped.ok && captures === capBefore + 1 && licencesOf('drop1').length === 0 && /^uncertain/.test(claimOf('drop1') ?? ''), JSON.stringify(dropped) + ' ' + claimOf('drop1'));
+const again = await Promise.all([fulfilPurchase('drop1'), fulfilPurchase('drop1')]);
+if (ATOMIC) {
+  check('two retries at once: PayPal says COMPLETED → exactly one licence from our own claimed order, never a second capture',
+    again.filter((x) => x.ok).length === 1 && licencesOf('drop1').length === 1 && captures === capBefore + 1, JSON.stringify(again));
+  const got = get('license:' + (again.find((x) => x.ok) as any)?.license_id);
+  check('…for the payer, Pro', got?.email === 'cust@x.nl' && got?.plan === 'pro');
+  check('…the claim now says fulfilled, and a further retry is already_fulfilled', claimOf('drop1') === 'fulfilled' && (await fulfilPurchase('drop1') as any).error === 'already_fulfilled');
+} else {
+  check('KV only: the retry is refused (409), no licence, no second capture', again.every((x) => !x.ok && (x as any).status === 409) && licencesOf('drop1').length === 0 && captures === capBefore + 1, JSON.stringify(again));
+}
 // PayPal 5xx on capture: it may have captured. Same as a lost answer: the claim stays.
 order('drop2', 'home/year', '49.00');
 paypalDown = true;
 const five0 = await fulfilPurchase('drop2').catch((e) => ({ ok: false, error: 'threw:' + e.message }));
 paypalDown = false;
-check('PayPal answering 5xx to the capture: the claim stays (it may have been captured)', !five0.ok && !!claimOf('drop2'));
+check('PayPal answering 5xx to the capture: the claim stays (it may have been captured)', !five0.ok && /^uncertain/.test(claimOf('drop2') ?? ''));
+// A fresh claim of another request is respected (it may still be capturing): in_progress, nothing taken over.
+order('busy1', 'home/year', '49.00');
+kv.set('paypal:claim:busy1', `pending:${Date.now()}:abc`);
+check('a fresh claim of another request → 409 in_progress, no capture', (await fulfilPurchase('busy1') as any).error === 'in_progress' && orders.get('busy1').status === 'APPROVED');
+// A crashed attempt's claim (older than any request can run) is taken over on D1; the order is captured normally.
+kv.set('paypal:claim:busy1', `pending:${Date.now() - 10 * 60_000}:abc`);
+const takeover = await fulfilPurchase('busy1');
+check(ATOMIC ? 'a stale claim (crashed attempt) is taken over: captured once, one licence' : 'KV only: a stale claim is not taken over (409)',
+  ATOMIC ? takeover.ok && licencesOf('busy1').length === 1 : !takeover.ok && licencesOf('busy1').length === 0, JSON.stringify(takeover));
 
-paidOrder('paid1', 'home/year', '49.00');
+console.log('\nan order this site never claimed, already COMPLETED at PayPal: refused, nothing told');
+paidOrder('paid1', 'home/year', '49.00', 'secret.payer@x.nl');
 capBefore = captures;
-const rec = await fulfilPurchase('paid1');
-check('an order PayPal shows as COMPLETED with no licence and no claim → fulfilled without capturing again', rec.ok && licencesOf('paid1').length === 1 && captures === capBefore);
-paidOrder('paid2', 'home/year', '25.00');
-check('…not when the captured amount is not our price', (await fulfilPurchase('paid2') as any).error === 'amount_mismatch' && licencesOf('paid2').length === 0);
-paidOrder('paid3', 'home/year', '49.00', '');
-check('…not without a payer address', !(await fulfilPurchase('paid3')).ok && licencesOf('paid3').length === 0);
+const unk = await fulfilPurchase('paid1');
+check('unknown COMPLETED order → 409, no licence, no capture', !unk.ok && (unk as any).status === 409 && licencesOf('paid1').length === 0 && captures === capBefore);
+const unkRoute = await (await capture('paid1')).text();
+check('…and capture-order does not reveal the payer\'s address', !unkRoute.includes('secret.payer'));
+// Our own uncertain claim, but PayPal's capture is not COMPLETED (refunded meanwhile): no licence.
+paidOrder('paid2', 'home/year', '49.00', 'cust@x.nl', 'REFUNDED');
+kv.set('paypal:claim:paid2', `uncertain:${Date.now()}`);
+check('our uncertain claim but the capture was REFUNDED → no licence', !(await fulfilPurchase('paid2')).ok && licencesOf('paid2').length === 0);
+paidOrder('paid3', 'home/year', '25.00');
+kv.set('paypal:claim:paid3', `uncertain:${Date.now()}`);
+check('our uncertain claim but not our price → no licence', !(await fulfilPurchase('paid3')).ok && licencesOf('paid3').length === 0);
 paidOrder('paid4', 'addon_connector/year:evesite', '25.00');
-check('…an add-on only for the site owner signed in', (await fulfilPurchase('paid4', 'cust@x.nl') as any).error === 'parent_not_found' && licencesOf('paid4').length === 0);
+kv.set('paypal:claim:paid4', `uncertain:${Date.now()}`);
+check('our uncertain claim, an add-on for a site not of the buyer → no licence', (await fulfilPurchase('paid4', 'cust@x.nl') as any).error === 'parent_not_found' && licencesOf('paid4').length === 0);
 // The licence of a fulfilled order is gone (account deleted): the paid order never makes a new one.
-paidOrder('paid5', 'home/year', '49.00');
+order('paid5', 'home/year', '49.00');
 const p5 = await fulfilPurchase('paid5') as any;
 kv.delete('license:' + p5.license_id);
 check('a fulfilled order whose licence was deleted later is not fulfilled again', (await fulfilPurchase('paid5') as any).error === 'already_fulfilled' && licencesOf('paid5').length === 0);
+
+console.log('\nthe fulfilled marker cannot be written: the buyer still gets the licence and the mail');
+order('mark1', 'home/year', '49.00');
+const realFetch = globalThis.fetch;
+(globalThis as any).fetch = async (url: string, init: any = {}) => {
+  const u = decodeURIComponent(String(url));
+  const body = typeof init.body === 'string' ? init.body : '';
+  if ((init.method === 'PUT' && u.includes('/values/paypal:claim:mark1') && body === 'fulfilled') || (body.includes('paypal:claim:mark1') && body.includes('"fulfilled"'))) return new Response('{}', { status: 500 });
+  return realFetch(url, init);
+};
+const mailsAt = mails.length;
+const markRes = await capture('mark1');
+(globalThis as any).fetch = realFetch;
+check('200 ok, one licence, the purchase mail went out', markRes.status === 200 && licencesOf('mark1').length === 1 && mails.slice(mailsAt).some((m) => m.subject === 'Your PowerGuardian purchase is active'));
+check('…the marker failure is in the audit log', [...kv.entries()].some(([k, v]) => k.startsWith('audit:') && JSON.parse(v).action === 'paypal.marker_failed' && JSON.parse(v).detail.includes('mark1')));
+check('…and the licence notes still block a second one', (await fulfilPurchase('mark1') as any).error === 'already_fulfilled' && licencesOf('mark1').length === 1);
 
 console.log('existing customers keep their deal');
 const now1 = get('license:site1');

@@ -53,7 +53,7 @@ export async function createPayPalOrder(plan: PricedPlan, period: Period, parent
   return data.id;
 }
 
-export type PayPalOrder = { status: string; custom_id: string; amount: string; currency: string; email: string };
+export type PayPalOrder = { status: string; capture_status: string; custom_id: string; amount: string; currency: string; email: string };
 
 function readOrder(data: any): PayPalOrder {
   const unit = data?.purchase_units?.[0];
@@ -61,6 +61,7 @@ function readOrder(data: any): PayPalOrder {
   const amt = cap?.amount ?? unit?.amount;
   return {
     status: String(data?.status ?? ''),
+    capture_status: String(cap?.status ?? ''), // the money itself: only COMPLETED is paid (not PENDING, DECLINED, REFUNDED…)
     custom_id: String(cap?.custom_id ?? unit?.custom_id ?? ''),
     amount: String(amt?.value ?? ''),
     currency: String(amt?.currency_code ?? ''),
