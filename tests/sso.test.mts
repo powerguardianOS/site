@@ -1,6 +1,7 @@
 // CLOUD-SSO: "Sign in with PowerGuardian Cloud" (app/sso/authorize, app/lib/sso.ts).
 // Run: npx tsx tests/sso.test.mts
 import { kv, seed, lic, check, done, PUBKEY } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { createSession } from '../app/lib/session.ts';
 import { ssoReturnOrigin, SSO_PREFIX } from '../app/lib/sso.ts';
 import { verifyLease } from '../app/lib/lease.ts';
@@ -132,6 +133,7 @@ check('statement for site B from owner of site A refused', r.status === 403);
 console.log('\nsign in first, then back to the controller');
 // LOGIN-1: the link's GET only shows a confirm page; the button POSTs. CLOUD-MFA: roy manages a site, so two-step
 // sign-in comes first (tests/mfa.test.mts walks it to the end); the pending sign-in remembers where to go next.
+await createAccount('roy@x.nl');
 const confirmLink = async (cookie?: string) => verify(new NextRequest('https://powerguardian.cloud/api/auth/verify', {
   method: 'POST', body: new URLSearchParams({ token: await createMagicToken('roy@x.nl') }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://powerguardian.cloud', ...(cookie ? { cookie } : {}) },

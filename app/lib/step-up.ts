@@ -8,8 +8,7 @@
 // or confirming the authenticator app uses it up.
 import { kvGet, kvPut, kvDel, kvTake } from '@/app/lib/kv';
 import { twoStep, confirmFresh } from '@/app/lib/passkeys';
-import { sendReconfirmCode, verifyReconfirmCode } from '@/app/lib/owner';
-import { codeAttemptsExceeded } from '@/app/lib/mfa';
+import { sendReconfirmCode, verifyMailedCode, codeIpRefused } from '@/app/lib/owner';
 import { rateLimited } from '@/app/lib/ratelimit';
 import { maskEmail } from '@/app/lib/magic-link';
 
@@ -53,23 +52,19 @@ export async function startStepUp(email: string): Promise<StepUpStart> {
   return { status: 200, body: { need: 'email', to: maskEmail(email) } };
 }
 
-// Checks the proof for this account's current state; on success this session holds the grant.
-export async function verifyStepUp(email: string, sessionId: string, body: { code?: unknown; credential?: unknown } | null):
+// Checks the proof for this account's current state; on success this session holds the grant. ip: the per-IP limit
+// (both ways; the account's code limit is inside confirmFresh and verifyMailedCode).
+export async function verifyStepUp(email: string, sessionId: string, body: { code?: unknown; credential?: unknown } | null, ip: string):
   Promise<{ ok: true } | { ok: false; status: number; error: string; message: string }> {
   const ts = await twoStep(email);
   if (ts.on) {
+    const byIp = await codeIpRefused(ip);
+    if (byIp) return byIp;
     const r = await confirmFresh(email, sessionId, body);
     if (!r.ok) return r;
   } else {
-    // The mailed code shares the account's code limit (10 per 15 minutes) with the app and recovery codes.
-    try {
-      if (await codeAttemptsExceeded(email)) return { ok: false, status: 429, error: 'too_many', message: 'Too many tries. Wait 15 minutes and try again.' };
-    } catch {
-      return { ok: false, status: 503, error: 'unavailable', message: 'Not available right now. Try again in a minute.' };
-    }
-    const r = await verifyReconfirmCode(email, sessionId, body?.code);
-    if (r === 'too_many') return { ok: false, status: 429, error: 'too_many', message: 'Too many tries with this code. Ask for a new one.' };
-    if (r !== 'ok') return { ok: false, status: 401, error: 'invalid_code', message: 'That code is wrong or has expired.' };
+    const r = await verifyMailedCode(email, sessionId, body?.code, ip);
+    if (!r.ok) return r;
   }
   await grant(sessionId);
   return { ok: true };

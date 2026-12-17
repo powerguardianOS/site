@@ -4,7 +4,7 @@
 //
 // Storage (app/lib/kv.ts only):
 //   passkeys:<email>              { v, handle, creds: [{ id, jwk, alg, name, created_at, last_used_at, counter, synced, aaguid, be }] }
-//                                 (counter, last_used_at, synced as registered; be = backup eligible, fixed at registration)
+//                                 (counter, last_used_at, synced, be = backup eligible: as registered; sign-ins update them in passkey:use:)
 //                                 handle = the WebAuthn user.id: 32 random bytes, never the e-mail.
 //   passkey:cred:<sha256(id)>     <email>   (who owns a credential id; a discoverable sign-in only names the credential)
 //   passkey:use:<sha256(id)>      { counter, last_used_at, synced, be }   what a sign-in changes, kept apart from the
@@ -15,7 +15,7 @@
 // browser that asked, the two-step page to its pending sign-in, the account page to the session (and its e-mail).
 import { kvGet, kvPut, kvDel, kvTake, kvGetMany } from '@/app/lib/kv';
 import { logAudit } from '@/app/lib/audit';
-import { securityMail } from '@/app/lib/security-mail';
+import { securityMail, cleanName } from '@/app/lib/security-mail';
 import { rateLimited } from '@/app/lib/ratelimit';
 import { b64u } from '@/app/lib/keys';
 import { APEX_HOST, siteBase } from '@/app/lib/host';
@@ -33,7 +33,7 @@ export const PK_PATH = '/api/auth/passkey';
 export type PasskeyCred = {
   id: string; jwk: PublicJwk; alg: number; name: string;
   created_at: string; last_used_at: string | null; counter: number; synced: boolean; aaguid: string;
-  be?: boolean; // backup eligible, as registered (records from before it was kept: stored with the first sign-in)
+  be?: boolean; // backup eligible, as registered, then as last signed in (passkey:use:); records from before: the first sign-in
 };
 type PasskeyUse = { counter: number; last_used_at: string; synced: boolean; be: boolean };
 export type PasskeyAccount = { v: 1; handle: string; creds: PasskeyCred[] };
@@ -71,7 +71,7 @@ export async function getPasskeys(email: string): Promise<PasskeyAccount | null>
   return { ...a, creds: a.creds.map((c, i) => {
     const raw = uses.get(keys[i]);
     if (!raw) return c;
-    try { const u = JSON.parse(raw) as PasskeyUse; return { ...c, counter: u.counter, last_used_at: u.last_used_at, synced: u.synced, be: c.be ?? u.be }; } catch { return c; }
+    try { const u = JSON.parse(raw) as PasskeyUse; return { ...c, counter: u.counter, last_used_at: u.last_used_at, synced: u.synced, be: u.be ?? c.be }; } catch { return c; }
   }) };
 }
 const savePasskeys = (email: string, a: PasskeyAccount) => kvPut(accKey(email), JSON.stringify(a));
@@ -162,13 +162,6 @@ const PROVIDERS: Record<string, string> = {
   '9ddd1817-af5a-4672-a2b9-3e3dd95000a9': 'Windows Hello',
   '6028b017-b1d4-4c02-b4b3-afcdafc96bb2': 'Windows Hello',
 };
-// A name is shown on the account page and in the security mail: no markup, and no web or mail address (a name such as
-// "Sign in again at https://…" must never put someone else's link in our mail).
-const URLISH = /\b(?:[a-z][a-z0-9+.-]*:\/\/|(?:mailto|javascript|data|tel):|www\.)\S*|[^\s@]*@[^\s@]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b\S*/gi;
-export function cleanName(s: unknown): string {
-  const t = typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(URLISH, '').replace(/\s+/g, ' ').trim() : '';
-  return t.slice(0, 60);
-}
 export function defaultName(aaguid: string, device: unknown): string {
   const d = cleanName(device);
   const p = PROVIDERS[aaguid];
@@ -234,7 +227,7 @@ export async function finishAssertion(purpose: 'signin' | 'step' | 'confirm', bi
   if (purpose === 'signin' ? handle !== acc.handle : handle !== null && handle !== acc.handle) throw new WebAuthnError('user_handle');
   let r: Awaited<ReturnType<typeof verifyAssertion>>;
   try {
-    r = await verifyAssertion(cred, challenge, relyingParty(), { ...c, backupEligible: c.be });
+    r = await verifyAssertion(cred, challenge, relyingParty(), c);
   } catch (e) {
     if (e instanceof WebAuthnError && e.code === 'counter') await possibleCopy(owner, c);
     throw e;
@@ -247,6 +240,9 @@ export async function finishAssertion(purpose: 'signin' | 'step' | 'confirm', bi
     await kvDel(uk).catch(() => {});
     throw new WebAuthnError('unknown_credential');
   }
+  // Backup eligibility changed since it was stored (e.g. a passkey moved into a synced provider): accepted and kept, and the
+  // owner is told, as it can also mean the passkey now lives somewhere else. A record from before it was kept: just stored.
+  if (c.be !== undefined && c.be !== r.backupEligible) await backupChanged(owner, c, r.backupEligible);
   return { email: owner, credId, name: c.name };
 }
 
@@ -257,6 +253,13 @@ async function possibleCopy(email: string, c: PasskeyCred): Promise<void> {
     await logAudit({ actor: email, role: 'owner', action: 'passkey.cloned', email, detail: c.name });
     if (!(await rateLimited(`mail:pkcopy:${hex(await sha256(c.id))}`, 1, 3600))) await securityMail(email, 'passkey.cloned', { name: c.name });
   } catch { /* never changes the refusal */ }
+}
+
+async function backupChanged(email: string, c: PasskeyCred, be: boolean): Promise<void> {
+  try {
+    await logAudit({ actor: email, role: 'owner', action: 'passkey.backup', email, detail: `${c.name} · ${be ? 'can now be synced' : 'can no longer be synced'}` });
+    await securityMail(email, 'passkey.backup', { name: c.name });
+  } catch { /* never changes the sign-in */ }
 }
 
 // Which account a sign-in assertion names (before verifying), for the per-account rate limit. Never throws.

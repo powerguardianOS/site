@@ -1,17 +1,27 @@
 // B2 (review): a short mail to the account's own address whenever its sign-in security changes (a passkey added or
 // removed, the authenticator app turned on or off, new recovery codes, CLOUD-AUTH: a password set, changed or removed)
 // or a passkey looked copied. A passkey's name is text the owner (or someone with their session) typed: it is never
-// turned into a link (renderEmailHtml noLinks; cleanName, app/lib/passkeys.ts, also drops anything that looks like one). Says what, from which device and place, and where to look.
+// turned into a link (renderEmailHtml noLinks; cleanName below also drops anything that looks like one). Says what, from which device and place, and where to look.
 // Sent after the change: a mail that fails is logged and never undoes or blocks it.
 import { sendEmail } from '@/app/lib/email';
 import { siteBase } from '@/app/lib/host';
 import { CONTACT_EMAIL } from '@/app/lib/contact';
 
-export type SecurityEvent = 'passkey.add' | 'passkey.remove' | 'totp.on' | 'totp.off' | 'recovery.new' | 'passkey.cloned'
+// A passkey's name (and the device / place shown): no markup and no web address, in the HTML and the plain-text part
+// alike (a mail app links a bare address by itself). Addresses: "://", "www.", or a dotted name followed by a slash;
+// "Pixel 8.Pro" or "MacBook.Air" stay.
+const URLISH = /\S*:\/\/\S*|\bwww\.\S*|\S+\.[a-z]{2,}\/\S*/gi;
+export function cleanName(s: unknown): string {
+  const t = typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(URLISH, '').replace(/\s+/g, ' ').trim() : '';
+  return t.slice(0, 60);
+}
+
+export type SecurityEvent = 'passkey.add' | 'passkey.remove' | 'passkey.backup' | 'totp.on' | 'totp.off' | 'recovery.new' | 'passkey.cloned'
   | 'password.set' | 'password.change' | 'password.remove';
 const SUBJECT: Record<SecurityEvent, string> = {
   'passkey.add': 'A passkey was added to your PowerGuardian account',
   'passkey.remove': 'A passkey was removed from your PowerGuardian account',
+  'passkey.backup': 'A passkey of your PowerGuardian account changed how it is stored',
   'totp.on': 'Two-step sign-in was turned on for your PowerGuardian account',
   'totp.off': 'The authenticator app was turned off for your PowerGuardian account',
   'recovery.new': 'New recovery codes were made for your PowerGuardian account',
@@ -28,10 +38,12 @@ const WHAT: Partial<Record<SecurityEvent, string>> = {
   'password.remove': 'Signing in now uses the link in your email.',
 };
 
-export async function securityMail(email: string, kind: SecurityEvent, ctx: { name?: string; device?: string; place?: string; ip?: string; signedOut?: number } = {}): Promise<void> {
+export async function securityMail(email: string, kind: SecurityEvent, raw: { name?: string; device?: string; place?: string; ip?: string; signedOut?: number } = {}): Promise<void> {
+  const ctx = { ...raw, name: cleanName(raw.name), device: cleanName(raw.device), place: cleanName(raw.place) };
   const url = siteBase() + '/account/settings'; // the Account tab: passkeys, password, signed-in devices
   const what = kind === 'passkey.add' ? `Passkey: ${ctx.name || 'Passkey'}.`
     : kind === 'passkey.remove' ? `Passkey: ${ctx.name || 'Passkey'}. It no longer works for signing in.`
+    : kind === 'passkey.backup' ? `Passkey: ${ctx.name || 'Passkey'}. It signed in reporting a different backup state than before (for example, it moved into a password manager that syncs it). The sign-in was allowed.`
     : kind === 'totp.on' ? 'An authenticator app now gives the second step.'
     : WHAT[kind] ? WHAT[kind]!
     : `"${ctx.name || 'Passkey'}" signed with a counter that went backwards, which can mean a copy of it. The sign-in was refused.`;

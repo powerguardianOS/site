@@ -7,6 +7,7 @@
 // on HP, which then signs in by itself (tests/console-intent.test.mts).
 // Run: npx tsx tests/console-switch.test.mts
 import { kv, put, seed, lic, check, done } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { createSession } from '../app/lib/session.ts';
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { NextRequest } from 'next/server';
@@ -66,6 +67,7 @@ o = await open(ticketURL);
 check('no cloud session → a small page that reads the page fragment (RELOGIN-KEEP), the ticket remembered in a short cookie', o.status === 200 && !o.headers.get('location') && /pg_open_next=[0-9a-f]{48}/.test(o.headers.get('set-cookie') ?? '') && /HttpOnly/.test(o.headers.get('set-cookie') ?? ''));
 o = await open(ticketURL + '&p=');
 check('…then sign in first, the ticket remembered in a short cookie', o.status === 303 && o.headers.get('location') === '/login?next=console' && /pg_open_next=[0-9a-f]{48}/.test(o.headers.get('set-cookie') ?? '') && /HttpOnly/.test(o.headers.get('set-cookie') ?? ''));
+await createAccount('acme@test');
 const vr = await verify(new NextRequest('https://powerguardian.cloud/api/auth/verify', {
   method: 'POST', body: new URLSearchParams({ token: await createMagicToken('acme@test') }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://powerguardian.cloud', cookie: 'pg_open_next=' + new URL(ticketURL).searchParams.get('t') },

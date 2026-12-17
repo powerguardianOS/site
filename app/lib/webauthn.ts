@@ -4,7 +4,7 @@
 //   - registration: attestation format "none" only (no attestation chain is trusted or needed), clientData type,
 //     challenge and origin, rpIdHash, flags UP + UV, credential id, COSE key ES256 (-7, required) or EdDSA (-8);
 //   - both: crossOrigin only absent or false; BS (backed up) only with BE (backup eligible);
-//   - assertion: the same clientData checks, rpIdHash, UP + UV, no attested credential data (AT), BE as registered, the signature over authData || SHA-256(clientDataJSON)
+//   - assertion: the same clientData checks, rpIdHash, UP + UV, no attested credential data (AT), BE reported back, the signature over authData || SHA-256(clientDataJSON)
 //     (ES256: the DER signature converted to raw r||s), and the sign counter must grow (or stay 0 when the
 //     authenticator does not count, as synced passkeys do).
 // Every failure throws WebAuthnError with a short code; nothing here touches storage. app/lib/passkeys.ts holds the
@@ -224,7 +224,7 @@ export function assertionUserHandle(cred: AssertionInput): string | null {
 
 export async function verifyAssertion(
   cred: AssertionInput, challenge: string, rp: RelyingParty,
-  stored: { alg: number; jwk: PublicJwk; counter: number; backupEligible?: boolean }, allowed = ALLOWED_ALGS,
+  stored: { alg: number; jwk: PublicJwk; counter: number }, allowed = ALLOWED_ALGS,
 ): Promise<{ counter: number; backupEligible: boolean; backedUp: boolean }> {
   const { raw, data } = readClientData(cred?.response?.clientDataJSON);
   checkClientData(data, 'webauthn.get', challenge, rp);
@@ -232,9 +232,6 @@ export async function verifyAssertion(
   const auth = parseAuthData(authBytes);
   if (auth.flags & FLAG_AT) fail('auth_data'); // attested credential data belongs to a registration only
   await checkRp(auth, rp);
-  // Backup eligibility is fixed when the passkey is made; a change means another authenticator (a record from before
-  // this was kept has no value: accepted, and the caller stores it).
-  if (stored.backupEligible !== undefined && stored.backupEligible !== !!(auth.flags & FLAG_BE)) fail('flags');
   if (!allowed.includes(stored.alg)) fail('alg');
   const sig = bytesOf(cred?.response?.signature, 'signature');
   const key = await importKey(stored.alg, stored.jwk);

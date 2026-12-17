@@ -50,6 +50,7 @@ export function activityRow(e: ActivityEvent): ActivityRow {
     case 'mfa.app_off': title = 'Authenticator app removed'; detail = 'Your passkeys keep two-step sign-in on'; break;
     case 'passkey.add': title = 'Passkey added'; detail = e.detail ?? ''; break;
     case 'passkey.remove': title = 'Passkey removed'; detail = (e.detail ?? '').split(' · confirmed')[0]; warn = true; break;
+    case 'passkey.backup': title = 'A passkey changed how it is stored'; detail = e.detail ?? ''; warn = true; break;
     case 'passkey.cloned': title = 'A passkey looked copied and was refused'; detail = e.detail ?? ''; warn = true; break;
     case 'signin.passkey_refused': title = `A passkey was refused${times}`; warn = true; break;
     case 'signin.password_refused': title = `Wrong password${times}`; detail = 'At sign-in'; warn = true; break; // CLOUD-AUTH

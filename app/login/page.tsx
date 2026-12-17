@@ -8,10 +8,12 @@ import { passkeySupported, conditionalSupported, requestFromJson, credentialJson
 
 // LOGIN-1: /login?error=link is where a used, expired or unknown sign-in link lands (app/api/auth/verify).
 // CLOUD-MFA: error=timeout (the two-step page waited too long) and error=codes (too many wrong codes).
+// PASSKEY-AUDIT: error=gone (the account was deleted while this sign-in ran).
 const NOTICES: Record<string, string> = {
   link: 'This sign-in link has expired or was already used.',
   timeout: 'Your sign-in took too long.',
   codes: 'Too many wrong codes.',
+  gone: 'This account no longer exists. You can sign up again with this address.',
 }
 
 export default function LoginPage() {
@@ -63,6 +65,7 @@ function LoginForm({ notice }: { notice: string }) {
     if (!credential) return false
     const r = await postJson('/api/auth/passkey/verify', { credential })
     if (r.ok && isNext(r.data.next)) { window.location.assign(r.data.next); return true }
+    if (r.data?.error === 'gone') { window.location.assign('/login?error=gone'); return true } // the account was deleted
     return false
   }, [])
 

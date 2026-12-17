@@ -14,8 +14,14 @@ import { createAccount } from '../app/lib/accounts.ts';
 import { deleteTenant } from '../app/lib/tenant-admin.ts';
 import { sendReconfirmCode, verifyReconfirmCode } from '../app/lib/owner.ts';
 import { securityMail } from '../app/lib/security-mail.ts';
-import { saveMfa, sealSecret, newSecret, hashRecoveryCodes, totpAt, stepOf, unbase32 } from '../app/lib/mfa.ts';
+import { saveMfa, sealSecret, newSecret, hashRecoveryCodes, newRecoveryCodes, totpAt, stepOf, unbase32 } from '../app/lib/mfa.ts';
 import { hasStepUp } from '../app/lib/step-up.ts';
+import { readFileSync } from 'node:fs';
+import { createMagicToken } from '../app/lib/magic-link.ts';
+import { savePending, getPending } from '../app/lib/signin-step.ts';
+import { POST as confirmLink } from '../app/api/auth/verify/route.ts';
+import { POST as loginStep } from '../app/login/mfa/route.ts';
+import { POST as reconfirmVerify } from '../app/api/account/reconfirm/verify/route.ts';
 import { POST as pkOptions } from '../app/api/auth/passkey/options/route.ts';
 import { POST as pkVerify } from '../app/api/auth/passkey/verify/route.ts';
 import { POST as acctPost } from '../app/api/account/passkeys/route.ts';
@@ -56,8 +62,9 @@ const acct = (s: string, body: unknown) => acctPost(post('/api/account/passkeys'
 const mfa = (s: string, body: unknown) => mfaPost(post('/api/account/mfa', s, body));
 const stepApi = (s: string, body: unknown, from?: string) => stepPost(post('/api/account/step-up', s, body, from));
 const opts = async () => { const r = await pkOptions(new Request(SITE + '/api/auth/passkey/options', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', origin: SITE, 'cf-connecting-ip': ip() } })); return { bind: cookieOf(r, 'pg_pk'), ...(await r.json()) }; };
-const verify = (bind: string, credential: unknown) => pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential }),
-  headers: { 'content-type': 'application/json', origin: SITE, cookie: bind ? `pg_pk=${bind}` : '', 'cf-connecting-ip': ip() } }));
+const verify = (bind: string, credential: unknown, from = ip()) => pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential }),
+  headers: { 'content-type': 'application/json', origin: SITE, cookie: bind ? `pg_pk=${bind}` : '', 'cf-connecting-ip': from } }));
+const activity = (email: string) => JSON.parse(kv.get('activity:' + email) ?? '[]') as { action: string }[];
 const clearLimits = () => { for (const k of [...kv.keys()].filter((k) => k.startsWith('rl:'))) kv.delete(k); };
 const lastCode = (to: string) => [...mails].reverse().find((m) => m.to === to)!.text.match(/\b(\d{6})\b/)![1];
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -104,8 +111,7 @@ console.log('verifier: flags, crossOrigin');
   const reg = await W.verifyRegistration(await a.create({ challenge: ch, user: { id: 'AA' } }), ch, RP);
   a.flags = 0x05 | 0x18; ch = W.newChallenge();
   const as = await a.get({ challenge: ch });
-  check('[crypto-L4] assertion with BE=1 for a passkey registered with BE=0 → refused (flags)', (await res(W.verifyAssertion(as, ch, RP, { ...reg, backupEligible: reg.backupEligible }))) === 'flags');
-  check('[crypto-L4] a record from before BE was kept (no value) → accepted, BE reported to store', (await W.verifyAssertion(as, ch, RP, { alg: reg.alg, jwk: reg.jwk, counter: 0 })).backupEligible === true);
+  check('[crypto-L4] the verifier reports BE (the caller compares it with what it stored)', !reg.backupEligible && (await W.verifyAssertion(as, ch, RP, reg).then((x) => x.backupEligible, () => null)) === true);
 }
 {
   const a = new Flags({ origin: SITE }); let ch = W.newChallenge();
@@ -153,9 +159,16 @@ await P.finishRegistration('register', 'session:S1', V, await phone.create(await
   check('[crypto-L4] backup eligibility is stored at registration', rec.creds[0].be === false);
   delete rec.creds[0].be; kv.set('passkeys:' + E, JSON.stringify(rec)); // a record from before
   let ro = await P.requestOptions('signin', 'cookie:B1');
-  check('[crypto-L4] old record without BE: sign-in accepted', (await res(P.finishAssertion('signin', 'cookie:B1', await a.get(ro)))) === 'ok');
-  a.flags = 0x05 | 0x18; ro = await P.requestOptions('signin', 'cookie:B2');
-  check('[crypto-L4] …and BE is kept from then on: a changed BE is refused', (await res(P.finishAssertion('signin', 'cookie:B2', await a.get(ro)))) === 'flags');
+  let n = mails.length;
+  check('[crypto-L4] old record without BE: sign-in accepted, BE stored, nobody told', (await res(P.finishAssertion('signin', 'cookie:B1', await a.get(ro)))) === 'ok'
+    && (await P.getPasskeys(E))!.creds[0].be === false && mails.length === n);
+  a.flags = 0x05 | 0x18; ro = await P.requestOptions('signin', 'cookie:B2'); n = mails.length;
+  const changed = await res(P.finishAssertion('signin', 'cookie:B2', await a.get(ro)));
+  check('[crypto-L4] BE changed since → accepted, the new BE stored', changed === 'ok' && (await P.getPasskeys(E))!.creds[0].be === true, changed);
+  check('[crypto-L4] …with an activity line and a security mail', activity(E).some((x) => x.action === 'passkey.backup')
+    && mails.slice(n).some((m) => m.to === E && /changed how it is stored/.test(m.subject)));
+  ro = await P.requestOptions('signin', 'cookie:B3'); n = mails.length;
+  check('[crypto-L4] the same BE again → no new mail', (await res(P.finishAssertion('signin', 'cookie:B3', await a.get(ro)))) === 'ok' && mails.length === n);
 }
 {
   const E = 'race@x.test';
@@ -187,7 +200,8 @@ check('[L3] the "passkey added" mail has no attacker link', !!added && !/evil/.t
 {
   const n = mails.length;
   await securityMail('n@x.test', 'passkey.add', { name: 'Old https://evil.example/x' }); // a name stored before cleanName dropped addresses
-  check('[L3] a security mail never turns a name into a link', !mails[n].html.includes('href="https://evil.example'));
+  check('[L3] a security mail never turns a name into a link, nor shows it in the plain-text part', !mails[n].html.includes('href="https://evil.example') && !mails[n].text.includes('evil.example'));
+  check('[L3] names with a dot but no address stay ("Pixel 8.Pro", "MacBook.Air")', P.defaultName('', 'Pixel 8.Pro') === 'Pixel 8.Pro' && P.defaultName('', 'MacBook.Air') === 'MacBook.Air');
 }
 await stepUpWithPasskey(s, A);
 const { reg: regB, r: rb } = await addPasskeyCred(s, B);
@@ -214,15 +228,19 @@ clearLimits();
   check('[M3] …and they did not use up the account\'s code limit', codeTry.status === 401, String(codeTry.status));
 }
 {
-  // a wrong signature over a valid challenge counts in the passkey bucket of its own
+  // An attacker with valid challenges of their own, the victim's credential id and junk signatures: their place is slowed
+  // down (per account AND IP), the owner signing in from anywhere else never is.
   let last = 0;
   for (let i = 0; i < 11; i++) {
     const so = await opts();
-    const as: any = await A.get(so.publicKey);
+    const as: any = await A.get(so.publicKey, { counter: 0 });
     as.response.signature = Buffer.from('3006020101020101', 'hex').toString('base64url');
-    last = (await verify(so.bind, as)).status;
+    last = (await verify(so.bind, as, '203.0.113.66')).status;
   }
-  check('[M3] refused passkeys with a valid challenge still count (11th → 429)', last === 429, String(last));
+  check('[M3] refused passkeys with a valid challenge count per account and IP (11th from that IP → 429)', last === 429, String(last));
+  const so = await opts();
+  const owner2 = await verify(so.bind, await A.get(so.publicKey), '198.18.0.1');
+  check('[M3] …the owner signing in from another IP is never locked out by it', owner2.status === 200, String(owner2.status));
 }
 clearLimits();
 {
@@ -264,6 +282,10 @@ clearLimits();
   const compared = r.filter((x) => x === 'wrong').length;
   check('[M1] 50 parallel wrong guesses, then the right code → refused (5 tries per code, counted per try)', (await verifyReconfirmCode(X, 'sess-x', real)) !== 'ok', `${compared} compared`);
   if (kvAtomic()) check('[M1] D1: at most 5 of the 50 were compared with the code', compared <= 5, String(compared));
+  // KV alone has no atomic write: kvClaim closes the window only at one edge location. With random delays a burst can
+  // still compare more than 5 guesses before every slot is taken; strict "5 per code" needs KV_BACKEND=d1. What does
+  // hold on KV: once the burst is over, every slot is taken and the code is gone.
+  else check(`[M1] KV (documented limit): ${compared} of 50 parallel guesses compared (strict ≤5 needs D1); burned afterwards`, compared >= 1 && compared <= 50);
   await sendReconfirmCode(X);
   const c2 = lastCode(X);
   const okAfterTypo = (await verifyReconfirmCode(X, 'sess-y', '000000')) === 'wrong' && (await verifyReconfirmCode(X, 'sess-y', c2)) === 'ok';
@@ -381,6 +403,89 @@ clearLimits();
   const so = await opts();
   const r = await verify(so.bind, await k.get(so.publicKey));
   check('[M2] no session for an address without an account', r.status !== 200 && !cookieOf(r, 'pg_session'), String(r.status));
+}
+
+// ------------------------------------------------------------------------------------------------ account gone mid sign-in
+console.log('\nthe account is deleted while a sign-in runs');
+clearLimits();
+const GONE = '/login?error=gone';
+const isGone = (r: Response) => r.status === 303 && new URL(r.headers.get('location') ?? '', SITE).pathname + new URL(r.headers.get('location') ?? '', SITE).search === GONE;
+const dropAccount = async (email: string) => { kv.delete('account:' + email); };
+check('the login page says so inline (error=gone)', /gone: 'This account no longer exists/.test(readFileSync(new URL('../app/login/page.tsx', import.meta.url), 'utf8')));
+{
+  const X = 'link-gone@x.test';
+  await createAccount(X);
+  const token = await createMagicToken(X);
+  await dropAccount(X);
+  const r = await confirmLink(new NextRequest(SITE + '/api/auth/verify', { method: 'POST', body: new URLSearchParams({ token }).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE } }));
+  check('[NoAccount] sign-in link for a deleted account → /login?error=gone, no session, nothing in its activity', isGone(r) && !cookieOf(r, 'pg_session') && activity(X).length === 0, `${r.status} ${r.headers.get('location')}`);
+}
+const RC = newRecoveryCodes()[0];
+async function pendingWithApp(email: string) {
+  await createAccount(email);
+  const secret = newSecret();
+  await saveMfa(email, { v: 1, totp: await sealSecret(email, secret), created_at: new Date().toISOString(), last_step: 0, recovery: await hashRecoveryCodes(email, [RC]), recovery_created_at: new Date().toISOString() });
+  const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
+  await savePending(id, { email, next: '/account', mode: 'verify', method: 'link', tries: 0, exp: Date.now() + 600_000 });
+  return { id, secret };
+}
+const codeForm = (id: string, code: string) => loginStep(new Request(SITE + '/login/mfa', { method: 'POST', body: new URLSearchParams({ code }).toString(),
+  headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE, cookie: 'pg_signin=' + id } }));
+{
+  const X = 'mfa-gone@x.test';
+  const { id, secret } = await pendingWithApp(X);
+  await dropAccount(X);
+  const r = await codeForm(id, await totpAt(secret, stepOf(Date.now())));
+  check('[NoAccount] two-step page, account already gone → /login?error=gone, pending dropped', isGone(r) && !(await getPending(id)) && !cookieOf(r, 'pg_session'), `${r.status} ${r.headers.get('location')}`);
+}
+for (const how of ['totp', 'recovery'] as const) {
+  const X = `mfa-race-${how}@x.test`;
+  const { id, secret } = await pendingWithApp(X);
+  const before = activity(X).length;
+  hook = { match: (k) => k.startsWith('session:h:'), run: () => dropAccount(X) }; // gone while the session is made
+  const r = await codeForm(id, how === 'totp' ? await totpAt(secret, stepOf(Date.now())) : RC);
+  hook = null;
+  const sess = decodeURIComponent(cookieOf(r, 'pg_session'));
+  check(`[NoAccount] two-step page (${how}), account deleted while the session is made → error=gone, no 500, no session`,
+    isGone(r) && !sess && !(await getPending(id)), `${r.status} ${r.headers.get('location')}`);
+  check(`[NoAccount] …no sign-in or wrong-code line written to its activity (${how})`, activity(X).length === before && !activity(X).some((x) => x.action === 'auth.mfa_failed'));
+}
+{
+  const X = 'pk-gone@x.test';
+  const sx = await owner(X);
+  const k = new SoftAuthenticator({ origin: SITE });
+  await addPasskeyCred(sx, k);
+  const before = activity(X).length;
+  const so = await opts();
+  hook = { match: (key) => key.startsWith('passkey:use:'), run: () => dropAccount(X) }; // deleted as the passkey checks out
+  const r = await verify(so.bind, await k.get(so.publicKey), '203.0.113.77');
+  hook = null;
+  const body = await j(r);
+  check('[NoAccount] passkey sign-in, account deleted meanwhile → error gone (→ /login?error=gone), no session', body.status === 410 && body.error === 'gone' && body.next === GONE && !cookieOf(r, 'pg_session'), JSON.stringify(body));
+  check('[NoAccount] …not counted as a refused passkey, no sign-in or refused line in its activity',
+    ![...kv.keys()].some((key) => key.startsWith(`rl:pk:refused:${X}`)) && activity(X).length === before, String(activity(X).length - before));
+}
+
+// ------------------------------------------------------------------------------------------------ site re-confirmation code
+console.log('\nre-confirmation code (site actions) shares the step-up checks');
+clearLimits();
+{
+  const reconf = (sx: string, code: string, from = ip()) => reconfirmVerify(post('/api/account/reconfirm/verify', sx, { code }, from));
+  const X = 'reconf@x.test';
+  const sx = await createSession(X);
+  let last = 0;
+  for (let i = 0; i < 11; i++) { if (i % 5 === 0) await sendReconfirmCode(X); last = (await reconf(sx, '000000')).status; }
+  check('[M1] reconfirm/verify uses the account\'s code limit (11th → 429)', last === 429, String(last));
+  clearLimits();
+  for (let i = 0; i < 31; i++) last = (await reconf(await createSession(`rip${i}@x.test`), '000000', '192.0.2.123')).status;
+  check('[M1] reconfirm/verify is limited per IP (31st → 429)', last === 429, String(last));
+  clearLimits();
+  const Y = 'reconf2@x.test';
+  const sy = await createSession(Y);
+  for (let i = 0; i < 30; i++) await stepApi(await createSession(`sip${i}@x.test`), { action: 'verify', code: '000000' }, '192.0.2.124');
+  await sendReconfirmCode(Y);
+  check('[M1] …one limit per IP across the step-up and the re-confirmation', (await reconf(sy, lastCode(Y), '192.0.2.124')).status === 429);
+  check('…and from another place the right code works', (await reconf(sy, lastCode(Y), '192.0.2.125')).status === 200);
 }
 
 done();

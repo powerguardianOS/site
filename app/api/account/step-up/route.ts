@@ -7,7 +7,7 @@ export const runtime = 'edge';
 // A passkey confirmation takes its challenge from POST /api/account/passkeys { action: 'confirm-options' }.
 import { ownerGuard } from '@/app/lib/owner';
 import { startStepUp, verifyStepUp } from '@/app/lib/step-up';
-import { rateLimited, clientIp } from '@/app/lib/ratelimit';
+import { clientIp } from '@/app/lib/ratelimit';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -17,12 +17,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { action?: unknown; code?: unknown; credential?: unknown } | null;
   if (body?.action === 'start') { const r = await startStepUp(who.email); return json(r.body, r.status); }
   if (body?.action === 'verify') {
-    try { // per IP as well: one place guessing at many accounts' codes
-      if (await rateLimited(`stepup:verify:ip:${clientIp(request)}`, 30, 900, true)) return json({ error: 'too_many', message: 'Too many tries. Wait 15 minutes and try again.' }, 429);
-    } catch {
-      return json({ error: 'unavailable', message: 'Not available right now. Try again in a minute.' }, 503);
-    }
-    const r = await verifyStepUp(who.email, who.sessionId, body);
+    const r = await verifyStepUp(who.email, who.sessionId, body, clientIp(request));
     return r.ok ? json({ ok: true }) : json({ error: r.error, message: r.message }, r.status);
   }
   return json({ error: 'unknown_action' }, 400);

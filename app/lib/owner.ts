@@ -1,6 +1,8 @@
 import { getSessionInfo, hashId } from '@/app/lib/session';
 import { clientInfo } from '@/app/lib/client-info';
 import { sendEmail } from '@/app/lib/email';
+import { rateLimited } from '@/app/lib/ratelimit';
+import { codeAttemptsExceeded } from '@/app/lib/mfa';
 
 export function requestCookie(request: Request, name: string): string {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
@@ -76,6 +78,33 @@ export async function verifyReconfirmCode(email: string, sessionId: string, code
   if (!(await kvTake(codeKey(email)).catch(() => false))) return 'wrong';
   await kvPut(await okKey(sessionId), '1', RECONFIRM_TTL_S);
   return 'ok';
+}
+
+// ---- one check for every mailed-code form (the step-up with two-step off, the site actions' re-confirmation)
+export type CodeRefusal = { ok: false; status: number; error: string; message: string };
+const refusal = (status: number, error: string, message: string): CodeRefusal => ({ ok: false, status, error, message });
+const TOO_MANY = 'Too many tries. Wait 15 minutes and try again.';
+const UNAVAILABLE = 'Not available right now. Try again in a minute.';
+
+// Per IP (30 per 15 minutes): one place guessing at many accounts' codes. Fails closed.
+export async function codeIpRefused(ip: string): Promise<CodeRefusal | null> {
+  try { return (await rateLimited(`code:verify:ip:${ip}`, 30, 900, true)) ? refusal(429, 'too_many', TOO_MANY) : null; }
+  catch { return refusal(503, 'unavailable', UNAVAILABLE); }
+}
+
+// The mailed code: the per-IP limit, the account's code limit (10 per 15 minutes, shared with the app and recovery
+// codes), then the code itself (5 tries per code, verifyReconfirmCode). On success this session is re-confirmed.
+export async function verifyMailedCode(email: string, sessionId: string, code: unknown, ip: string): Promise<{ ok: true } | CodeRefusal> {
+  const byIp = await codeIpRefused(ip);
+  if (byIp) return byIp;
+  try {
+    if (await codeAttemptsExceeded(email)) return refusal(429, 'too_many', TOO_MANY);
+  } catch {
+    return refusal(503, 'unavailable', UNAVAILABLE);
+  }
+  const r = await verifyReconfirmCode(email, sessionId, code);
+  if (r === 'too_many') return refusal(429, 'too_many', 'Too many tries with this code. Ask for a new one.');
+  return r === 'ok' ? { ok: true } : refusal(401, 'invalid_code', 'That code is wrong or has expired.');
 }
 
 export async function isReconfirmed(sessionId: string): Promise<boolean> {

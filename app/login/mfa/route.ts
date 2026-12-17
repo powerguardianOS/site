@@ -23,7 +23,8 @@ import { page, esc, sameOrigin, CSP_PASSKEY } from '@/app/lib/page-html';
 import { twoStep, requestOptions, creationOptions, finishAssertion, finishRegistration } from '@/app/lib/passkeys';
 import { WebAuthnError } from '@/app/lib/webauthn';
 import { logAudit } from '@/app/lib/audit';
-import { getPending, savePending, dropPending, stepCookieValue, withSession, STEP_MAX_TRIES, type PendingSignIn } from '@/app/lib/signin-step';
+import { getPending, savePending, dropPending, stepCookieValue, withSession, STEP_MAX_TRIES, NoAccountError, goneToLogin, GONE_PATH, type PendingSignIn } from '@/app/lib/signin-step';
+import { getAccount } from '@/app/lib/accounts';
 import { getSession } from '@/app/lib/session';
 import { activityCtx } from '@/app/lib/client-info';
 import { securityMail } from '@/app/lib/security-mail';
@@ -182,8 +183,9 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
     if (action === 'verify') {
       const r = await finishAssertion('step', bind, (body?.credential ?? {}) as never, p.email);
       await dropPending(id);
+      const res = await withSession(pkJson({ ok: true, next: p.next }), p.email, true, request, { method: p.method, via: 'passkey' });
       await logAudit({ actor: p.email, role: 'owner', action: 'signin.passkey', email: p.email, detail: `two-step · ${r.name}` });
-      return withSession(pkJson({ ok: true, next: p.next }), p.email, true, request, { method: p.method, via: 'passkey' });
+      return res;
     }
     const r = await finishRegistration('step-register', bind, p.email, (body?.credential ?? {}) as never, '', body?.device);
     await dropPending(id);
@@ -191,6 +193,8 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
     await securityMail(p.email, 'passkey.add', { name: r.passkey.name, ...activityCtx(request) }); // B2: on every add
     return withSession(pkJson({ ok: true, next: p.next, recovery_codes: r.recovery_codes ?? [] }), p.email, true, request, { method: p.method, via: 'passkey' });
   } catch (e) {
+    // The account went meanwhile: not a try, not a refused passkey, nothing in its (deleted) activity.
+    if (e instanceof NoAccountError) { await dropPending(id); return pkJson({ ok: false, error: 'gone', next: GONE_PATH }, 410); }
     const code = e instanceof WebAuthnError ? e.code : 'error';
     if (action === 'verify') await logAudit({ actor: p.email, role: 'owner', action: 'signin.passkey_refused', email: p.email, detail: code, ...activityCtx(request) });
     const tries = p.tries + 1;
@@ -236,8 +240,23 @@ export async function POST(request: Request) {
   const id = stepCookieValue(request);
   const p = await getPending(id);
   const action = new URL(request.url).searchParams.get('passkey');
+  if (p && !(await getAccount(p.email))) { // the account was deleted during this sign-in
+    await dropPending(id);
+    return action !== null ? pkJson({ ok: false, error: 'gone', next: GONE_PATH }, 410) : goneToLogin(request);
+  }
   if (action !== null) return p ? passkeyStep(request, action, id, p) : pkJson({ ok: false, error: 'timeout', next: '/login?error=timeout' }, 410);
   if (!p) return timedOut(request);
+  try {
+    return await codeStep(request, id, p);
+  } catch (e) {
+    if (!(e instanceof NoAccountError)) throw e;
+    await dropPending(id); // deleted between the check above and the session: no try counted, nothing logged
+    return goneToLogin(request);
+  }
+}
+
+// The code half of this page (form posts): authenticator, recovery code, mailed code, or the app's setup.
+async function codeStep(request: Request, id: string, p: PendingSignIn): Promise<Response> {
   const form = await request.formData().catch(() => null);
   if (form?.get('send') === 'email') return sendMailCode(id, p);
   const want = String(form?.get('m') ?? '') || null;

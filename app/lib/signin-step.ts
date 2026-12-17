@@ -89,11 +89,21 @@ export const methodLabel = (method: SignInMethod | undefined, via?: SecondStep) 
 // place and sign-in method, and the account's activity gets "Signed in".
 // Only for an account that exists, before and after the session is made: an account deleted while this sign-in ran
 // (a passkey sign-in during "Delete account") never keeps a session — deleted here, or by the removal's last step.
+// NoAccountError: callers drop what is pending, write nothing to the activity (it went with the account) and send the
+// browser to /login?error=gone (goneToLogin).
+export class NoAccountError extends Error { constructor() { super('no account'); } }
+export const GONE_PATH = '/login?error=gone';
+export const goneToLogin = (request: Request) => {
+  const res = NextResponse.redirect(new URL(GONE_PATH, request.url), 303);
+  res.cookies.set(STEP_COOKIE, '', { ...cookieOpts, maxAge: 0 });
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
+};
 export async function withSession(res: NextResponse, email: string, mfa: boolean, request?: Request,
   how: { method?: SignInMethod; via?: SecondStep } = {}): Promise<NextResponse> {
-  if (!(await getAccount(email))) throw new Error('no account');
+  if (!(await getAccount(email))) throw new NoAccountError();
   const cookie = await createSession(email, { mfa, method: how.method ?? 'link', via: how.via, client: clientInfo(request) });
-  if (!(await getAccount(email))) { await deleteSession(cookie); throw new Error('no account'); }
+  if (!(await getAccount(email))) { await deleteSession(cookie); throw new NoAccountError(); }
   await logAudit({ actor: email.toLowerCase(), role: 'owner', action: 'auth.signin', email: email.toLowerCase(), detail: methodLabel(how.method ?? 'link', how.via), ...activityCtx(request) });
   res.cookies.set('pg_session', cookie, { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 86400, path: '/' });
   res.cookies.set(STEP_COOKIE, '', { ...cookieOpts, maxAge: 0 });
@@ -102,11 +112,20 @@ export async function withSession(res: NextResponse, email: string, mfa: boolean
 }
 
 // After the first step (the sign-in link or mail code, CLOUD-AUTH: or the password): straight in, or on to the two-step page.
+// An account deleted after the first step was proven: /login?error=gone, nothing pending.
 export async function afterLinkConfirmed(request: Request, email: string, next: string, method: SignInMethod = 'link'): Promise<NextResponse> {
+  if (!(await getAccount(email))) return goneToLogin(request);
   // PASSKEYS-1: the authenticator app or a passkey (either one is the second step).
   const ts = await twoStep(email);
   const mode: PendingSignIn['mode'] | null = ts.on ? 'verify' : (await mfaRequired(email)) ? 'setup' : null;
-  if (!mode) return withSession(NextResponse.redirect(new URL(next, request.url), 303), email, false, request, { method });
+  if (!mode) {
+    try {
+      return await withSession(NextResponse.redirect(new URL(next, request.url), 303), email, false, request, { method });
+    } catch (e) {
+      if (e instanceof NoAccountError) return goneToLogin(request);
+      throw e;
+    }
+  }
   const id = randomHex(32);
   await savePending(id, {
     email, next, mode, method, tries: 0, exp: Date.now() + STEP_TTL_S * 1000,
