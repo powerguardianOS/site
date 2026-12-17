@@ -20,7 +20,7 @@ export const runtime = 'edge';
 // (setup mode): the mailbox is proven with a mailed code first, so a leaked password cannot bind an attacker's app.
 import { NextResponse } from 'next/server';
 import { page, esc, sameOrigin, CSP_PASSKEY } from '@/app/lib/page-html';
-import { twoStep, requestOptions, creationOptions, finishAssertion, finishRegistration } from '@/app/lib/passkeys';
+import { twoStep, requestOptions, creationOptions, finishAssertion, finishRegistration, deleteAllPasskeys } from '@/app/lib/passkeys';
 import { WebAuthnError } from '@/app/lib/webauthn';
 import { logAudit } from '@/app/lib/audit';
 import { getPending, savePending, dropPending, stepCookieValue, withSession, STEP_MAX_TRIES, NoAccountError, goneToLogin, GONE_PATH, type PendingSignIn } from '@/app/lib/signin-step';
@@ -28,7 +28,7 @@ import { getAccount } from '@/app/lib/accounts';
 import { getSession } from '@/app/lib/session';
 import { activityCtx } from '@/app/lib/client-info';
 import { securityMail } from '@/app/lib/security-mail';
-import { redeemCode, enableMfa, openSecret, base32, otpauthUri, qrSvg, groupKey, codeAttemptsExceeded, getMfa } from '@/app/lib/mfa';
+import { redeemCode, enableMfa, openSecret, base32, otpauthUri, qrSvg, groupKey, codeAttemptsExceeded, getMfa, deleteMfa } from '@/app/lib/mfa';
 import { sha, sameHex, sixDigits } from '@/app/lib/signin-code';
 import { maskForStep } from '@/app/lib/password';
 import { sendEmail } from '@/app/lib/email';
@@ -189,12 +189,18 @@ async function passkeyStep(request: Request, action: string, id: string, p: Pend
     }
     const r = await finishRegistration('step-register', bind, p.email, (body?.credential ?? {}) as never, '', body?.device);
     await dropPending(id);
+    const res = await withSession(pkJson({ ok: true, next: p.next, recovery_codes: r.recovery_codes ?? [] }), p.email, true, request, { method: p.method, via: 'passkey' });
+    // after the session: an account deleted while the passkey was stored never gets a line or a mail (see the catch)
     await logAudit({ actor: p.email, role: 'owner', action: 'passkey.add', email: p.email, detail: r.passkey.name, ...activityCtx(request) });
     await securityMail(p.email, 'passkey.add', { name: r.passkey.name, ...activityCtx(request) }); // B2: on every add
-    return withSession(pkJson({ ok: true, next: p.next, recovery_codes: r.recovery_codes ?? [] }), p.email, true, request, { method: p.method, via: 'passkey' });
+    return res;
   } catch (e) {
     // The account went meanwhile: not a try, not a refused passkey, nothing in its (deleted) activity.
-    if (e instanceof NoAccountError) { await dropPending(id); return pkJson({ ok: false, error: 'gone', next: GONE_PATH }, 410); }
+    if (e instanceof NoAccountError) {
+      await dropPending(id);
+      if (action === 'register') { await deleteAllPasskeys(p.email); await deleteMfa(p.email); } // what this setup just stored
+      return pkJson({ ok: false, error: 'gone', next: GONE_PATH }, 410);
+    }
     const code = e instanceof WebAuthnError ? e.code : 'error';
     if (action === 'verify') await logAudit({ actor: p.email, role: 'owner', action: 'signin.passkey_refused', email: p.email, detail: code, ...activityCtx(request) });
     const tries = p.tries + 1;
@@ -240,7 +246,11 @@ export async function POST(request: Request) {
   const id = stepCookieValue(request);
   const p = await getPending(id);
   const action = new URL(request.url).searchParams.get('passkey');
-  if (p && !(await getAccount(p.email))) { // the account was deleted during this sign-in
+  let exists = true;
+  try { exists = !p || !!(await getAccount(p.email)); } catch { // the store failed: nothing is decided, the sign-in stays
+    return action !== null ? pkJson({ ok: false, error: 'unavailable' }, 503) : page(503, 'Sign-in is not available right now', '<p>Please try again in a minute.</p>');
+  }
+  if (p && !exists) { // the account was deleted during this sign-in
     await dropPending(id);
     return action !== null ? pkJson({ ok: false, error: 'gone', next: GONE_PATH }, 410) : goneToLogin(request);
   }

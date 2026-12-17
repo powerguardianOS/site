@@ -18,7 +18,7 @@ export const REQ_PATH = '/api/auth';
 export const CODE_TTL_S = 900;
 export const CODE_MAX_TRIES = 5;
 
-export type SignInRequest = { email: string; h: string; exp: number; tries: number; state: 'pending' | 'done'; next?: string };
+export type SignInRequest = { email: string; h: string; exp: number; tries: number; state: 'pending' | 'done' | 'gone'; next?: string };
 
 const enc = new TextEncoder();
 export async function sha(s: string): Promise<string> {
@@ -103,10 +103,17 @@ export async function markSignInDone(id: string, rec: SignInRequest, next: strin
   await kvPut(reqKey(id), JSON.stringify({ ...rec, state: 'done', next }), ttlLeft(rec.exp, now));
 }
 
-export type ReqState = 'pending' | 'done' | 'expired';
+// PASSKEY-AUDIT: the account was deleted before its link was used. The request is dropped: what stays holds no address,
+// no code and no target, only that the waiting tab should say so (state 'gone', until the request would have expired).
+export async function dropSignInGone(id: string, rec: SignInRequest, now = Date.now()): Promise<void> {
+  await kvPut(reqKey(id), JSON.stringify({ email: '', h: '', exp: rec.exp, tries: 0, state: 'gone' } satisfies SignInRequest), ttlLeft(rec.exp, now));
+}
+
+export type ReqState = 'pending' | 'done' | 'expired' | 'gone';
 export async function signInState(request: Request): Promise<ReqState> {
   const rec = await getSignInRequest(await requestIdOf(request));
   if (!rec) return 'expired';
+  if (rec.state === 'gone') return 'gone';
   return rec.state === 'done' && doneSeen(request) ? 'done' : 'pending';
 }
 

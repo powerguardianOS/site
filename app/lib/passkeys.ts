@@ -258,7 +258,8 @@ async function possibleCopy(email: string, c: PasskeyCred): Promise<void> {
 async function backupChanged(email: string, c: PasskeyCred, be: boolean): Promise<void> {
   try {
     await logAudit({ actor: email, role: 'owner', action: 'passkey.backup', email, detail: `${c.name} · ${be ? 'can now be synced' : 'can no longer be synced'}` });
-    await securityMail(email, 'passkey.backup', { name: c.name });
+    // every change is logged; the mail at most once per passkey per hour (as possibleCopy), so flipping cannot flood
+    if (!(await rateLimited(`mail:pkbackup:${hex(await sha256(c.id))}`, 1, 3600))) await securityMail(email, 'passkey.backup', { name: c.name });
   } catch { /* never changes the sign-in */ }
 }
 

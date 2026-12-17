@@ -36,6 +36,7 @@ export default function CheckInbox({ email, onReset, onResend, withCode = false 
       const d = await r.json().catch(() => ({}))
       if (d.state === 'done') go('/api/auth/continue')
       else if (d.state === 'expired') setDead(true)
+      else if (d.state === 'gone') go('/login?error=gone') // the account was deleted meanwhile: the login page says so
     } catch { /* offline for a moment: next tick */ }
   }, [go])
 

@@ -19,6 +19,9 @@ import { hasStepUp } from '../app/lib/step-up.ts';
 import { readFileSync } from 'node:fs';
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { savePending, getPending } from '../app/lib/signin-step.ts';
+import { createSignInRequest, getSignInRequest } from '../app/lib/signin-code.ts';
+import { GET as statusGet } from '../app/api/auth/status/route.ts';
+import { GET as linkGet } from '../app/api/auth/verify/route.ts';
 import { POST as confirmLink } from '../app/api/auth/verify/route.ts';
 import { POST as loginStep } from '../app/login/mfa/route.ts';
 import { POST as reconfirmVerify } from '../app/api/account/reconfirm/verify/route.ts';
@@ -169,6 +172,12 @@ await P.finishRegistration('register', 'session:S1', V, await phone.create(await
     && mails.slice(n).some((m) => m.to === E && /changed how it is stored/.test(m.subject)));
   ro = await P.requestOptions('signin', 'cookie:B3'); n = mails.length;
   check('[crypto-L4] the same BE again → no new mail', (await res(P.finishAssertion('signin', 'cookie:B3', await a.get(ro)))) === 'ok' && mails.length === n);
+  // flipping back and forth: every change is logged, at most one mail per passkey per hour
+  const lines = activity(E).filter((x) => x.action === 'passkey.backup').length;
+  for (const f of [0x05, 0x05 | 0x18, 0x05]) { a.flags = f; ro = await P.requestOptions('signin', 'cookie:BF' + f); await P.finishAssertion('signin', 'cookie:BF' + f, await a.get(ro)); }
+  const flips = activity(E).filter((x) => x.action === 'passkey.backup');
+  check('[crypto-L4] BE flipping back and forth → no mail flood (1 per passkey per hour), every change still logged',
+    mails.slice(n).filter((m) => /changed how it is stored/.test(m.subject)).length === 0 && (flips.length > lines || (flips.at(0) as any)?.n > 1));
 }
 {
   const E = 'race@x.test';
@@ -280,12 +289,13 @@ clearLimits();
   const r = await Promise.all(wrong.map((g) => verifyReconfirmCode(X, 'sess-x', g)));
   LAT = 0;
   const compared = r.filter((x) => x === 'wrong').length;
-  check('[M1] 50 parallel wrong guesses, then the right code → refused (5 tries per code, counted per try)', (await verifyReconfirmCode(X, 'sess-x', real)) !== 'ok', `${compared} compared`);
+  const rightAfter = await verifyReconfirmCode(X, 'sess-x', real);
+  check('[M1] 50 parallel wrong guesses, then the right code → refused (5 tries per code, counted per try)', rightAfter !== 'ok', `${compared} compared`);
   if (kvAtomic()) check('[M1] D1: at most 5 of the 50 were compared with the code', compared <= 5, String(compared));
   // KV alone has no atomic write: kvClaim closes the window only at one edge location. With random delays a burst can
   // still compare more than 5 guesses before every slot is taken; strict "5 per code" needs KV_BACKEND=d1. What does
   // hold on KV: once the burst is over, every slot is taken and the code is gone.
-  else check(`[M1] KV (documented limit): ${compared} of 50 parallel guesses compared (strict ≤5 needs D1); burned afterwards`, compared >= 1 && compared <= 50);
+  else check(`[M1] KV (documented limit): ${compared} of 50 parallel guesses compared (strict ≤5 needs D1); burned afterwards`, compared >= 1 && compared <= 50 && rightAfter !== 'ok');
   await sendReconfirmCode(X);
   const c2 = lastCode(X);
   const okAfterTypo = (await verifyReconfirmCode(X, 'sess-y', '000000')) === 'wrong' && (await verifyReconfirmCode(X, 'sess-y', c2)) === 'ok';
@@ -486,6 +496,61 @@ clearLimits();
   await sendReconfirmCode(Y);
   check('[M1] …one limit per IP across the step-up and the re-confirmation', (await reconf(sy, lastCode(Y), '192.0.2.124')).status === 429);
   check('…and from another place the right code works', (await reconf(sy, lastCode(Y), '192.0.2.125')).status === 200);
+}
+
+console.log('\nmore of the same: link in the waiting browser, passkey set up, store errors');
+clearLimits();
+{
+  const X = 'wait-gone@x.test';
+  await createAccount(X);
+  const req = await createSignInRequest(X);
+  const token = await createMagicToken(X, req.id);
+  await dropAccount(X);
+  const jar = `pg_login_req=${req.nonce}`;
+  const r = await linkGet(new NextRequest(SITE + '/api/auth/verify?token=' + token, { headers: { cookie: jar } }));
+  const rec = await getSignInRequest(req.id);
+  check('[NoAccount] link opened in the waiting browser, account gone → this tab goes to /login?error=gone', isGone(r), `${r.status} ${r.headers.get('location')}`);
+  check('[NoAccount] …the sign-in request is not marked done (nothing usable left in it)', !rec || (rec.state !== 'done' && !rec.email));
+  const st = await (await statusGet(new Request(SITE + '/api/auth/status', { headers: { cookie: jar + '; pg_login_done=1' } }))).json();
+  check('[NoAccount] …and the waiting tab is told "gone" (it shows the notice)', st.state === 'gone', JSON.stringify(st));
+  check('the waiting tab sends "gone" to the login notice', /state === 'gone'\)\s*go\('\/login\?error=gone'\)/.test(readFileSync(new URL('../app/login/check-inbox.tsx', import.meta.url), 'utf8')));
+}
+{
+  const X = 'setup-gone@x.test';
+  await createAccount(X);
+  const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex');
+  await savePending(id, { email: X, next: '/account', mode: 'setup', method: 'link', tries: 0, exp: Date.now() + 600_000 });
+  const pk = (action: string, body: unknown = {}) => loginStep(new Request(SITE + '/login/mfa?passkey=' + action, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_signin=' + id } }));
+  const o = await j(await pk('register-options'));
+  const k = new SoftAuthenticator({ origin: SITE });
+  const cred = await k.create(o.publicKey);
+  const n = mails.length, before = activity(X).length;
+  hook = { match: (key) => key === 'passkeys:' + X, run: () => dropAccount(X) }; // deleted while the passkey is stored
+  const body = await j(await pk('register', { credential: cred }));
+  hook = null;
+  check('[NoAccount] passkey set up on the two-step page while the account is deleted → gone', body.status === 410 && body.error === 'gone' && body.next === GONE, JSON.stringify(body));
+  check('[NoAccount] …the new passkey, its index and recovery codes are removed again',
+    !kv.has('passkeys:' + X) && !kv.has(await credKey(cred.id)) && !kv.has('mfa:' + X) && ![...kv.keys()].some((key) => key.includes(X) && key.startsWith('mfa')));
+  check('[NoAccount] …no "passkey added" mail, nothing in its activity', !mails.slice(n).some((m) => m.to === X) && activity(X).length === before);
+}
+{
+  const X = 'kv-err@x.test';
+  const { id, secret } = await pendingWithApp(X);
+  const failKey = 'account:' + X;
+  const realFetch = (globalThis as any).fetch;
+  (globalThis as any).fetch = async (u: any, i: any) => { // the store cannot read this account right now
+    const url = String(u);
+    if (url.includes('/values/' + encodeURIComponent(failKey)) && (i?.method ?? 'GET') === 'GET') return new Response('err', { status: 500 });
+    if (/\/d1\/database\//.test(url) && typeof i?.body === 'string' && JSON.parse(i.body).params?.[0] === failKey && /^SELECT/.test(JSON.parse(i.body).sql)) return new Response('err', { status: 500 });
+    return realFetch(u, i);
+  };
+  let r: Response | null = null, threw = false;
+  try { r = await codeForm(id, await totpAt(secret, stepOf(Date.now()))); } catch { threw = true; }
+  (globalThis as any).fetch = realFetch;
+  const p = await getPending(id);
+  check('[NoAccount] the store fails while checking the account → 503, not "gone"', !threw && !!r && r.status === 503 && !isGone(r), threw ? 'threw' : String(r?.status));
+  check('[NoAccount] …the pending sign-in is kept, no try used', !!p && p.tries === 0);
 }
 
 done();

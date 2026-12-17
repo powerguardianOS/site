@@ -11,10 +11,10 @@ export const runtime = 'edge';
 // A used, expired or unknown link goes to /login?error=link, which says so and offers a new link.
 import { NextRequest, NextResponse } from 'next/server';
 import { peekMagicToken, consumeMagicToken, maskEmail, type MagicLink } from '@/app/lib/magic-link';
-import { afterLinkConfirmed, signInTarget, clearSignInNext, STEP_PATH } from '@/app/lib/signin-step';
+import { afterLinkConfirmed, signInTarget, clearSignInNext, STEP_PATH, GONE_PATH } from '@/app/lib/signin-step';
 import { page, esc, sameOrigin, CSP } from '@/app/lib/page-html';
 import { getSession } from '@/app/lib/session';
-import { requestIdOf, getSignInRequest, markSignInDone, dropSignInRequest, doneCookie, sameHex } from '@/app/lib/signin-code';
+import { requestIdOf, getSignInRequest, markSignInDone, dropSignInRequest, dropSignInGone, doneCookie, sameHex } from '@/app/lib/signin-code';
 
 // Already signed in (a double tap on Sign in, where the second POST wins in the browser, or an old mail link opened
 // later): go to the account instead of "expired". Sessions only exist after the full sign-in, MFA included.
@@ -32,7 +32,8 @@ const sameBrowser = async (request: NextRequest, link: MagicLink) => {
 
 // Uses the link up and signs in. In the browser that asked, the pending sign-in becomes "done" (that tab follows);
 // from another device it is dropped (its code dies with it).
-async function spendLink(request: NextRequest, token: string): Promise<{ res: NextResponse; same: boolean } | null> {
+const isGone = (res: NextResponse) => { const l = res.headers.get('location'); return !!l && new URL(l, 'https://x').pathname + new URL(l, 'https://x').search === GONE_PATH; };
+async function spendLink(request: NextRequest, token: string): Promise<{ res: NextResponse; same: boolean; gone: boolean } | null> {
   const link = await consumeMagicToken(token);
   if (!link) return null;
   const id = await sameBrowser(request, link);
@@ -43,14 +44,15 @@ async function spendLink(request: NextRequest, token: string): Promise<{ res: Ne
   const next = signInTarget(request);
   const res = await afterLinkConfirmed(request, link.email, next);
   clearSignInNext(request, res);
+  const gone = isGone(res); // the account was deleted meanwhile: never "done"; the waiting tab is told it is gone
   if (id) {
     const rec = await getSignInRequest(id);
-    if (rec) await markSignInDone(id, rec, next);
-    res.headers.append('Set-Cookie', doneCookie());
+    if (rec) await (gone ? dropSignInGone(id, rec) : markSignInDone(id, rec, next));
+    if (!gone) res.headers.append('Set-Cookie', doneCookie());
   } else if (link.req) {
     await dropSignInRequest(link.req);
   }
-  return { res, same: !!id };
+  return { res, same: !!id, gone };
 }
 
 // Tells the tab that asked (same browser) at once; it also polls /api/auth/status.
@@ -68,6 +70,7 @@ export async function GET(request: NextRequest) {
   if (await sameBrowser(request, link)) {
     const used = await spendLink(request, token);
     if (!used) return linkProblem(request);
+    if (used.gone) return used.res; // this tab too: the login page says the account no longer exists
     const loc = new URL(used.res.headers.get('location') ?? '/account', request.url);
     // Two-step sign-in: the tab that asked goes on to the code, so this one only says to close it (one tab, not two).
     const step = loc.pathname === STEP_PATH;
