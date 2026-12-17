@@ -3,6 +3,7 @@
 // console link (minted like Open Console, with the AUTO-SSO console intent) and lands back on the same page.
 // Run: npx tsx tests/console-reopen.test.mts
 import { kv, seed, lic, check, done } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { createSession } from '../app/lib/session.ts';
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { NextRequest } from 'next/server';
@@ -40,6 +41,7 @@ const sc0 = r.headers.get('set-cookie') ?? '';
 check('→ sign in first (303 /login?next=console), nothing minted', r.status === 303 && r.headers.get('location') === '/login?next=console' && mints.length === before);
 check('…the reopen remembered in a short HttpOnly cookie', /pg_reopen_next=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax/.test(sc0), sc0);
 const remembered = decodeURIComponent(sc0.match(/pg_reopen_next=([^;]+)/)?.[1] ?? '');
+await createAccount('acme@test');
 const vr = await verify(new NextRequest('https://powerguardian.cloud/api/auth/verify', {
   method: 'POST', body: new URLSearchParams({ token: await createMagicToken('acme@test') }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://powerguardian.cloud', cookie: 'pg_reopen_next=' + encodeURIComponent(remembered) },

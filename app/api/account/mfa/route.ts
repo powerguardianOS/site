@@ -16,10 +16,10 @@ import { markSessionMfa } from '@/app/lib/session';
 import { twoStep, confirmFresh } from '@/app/lib/passkeys';
 import { logAudit } from '@/app/lib/audit';
 import { activityCtx } from '@/app/lib/client-info';
-import { hasStepUp, spendStepUp, STEP_UP_REQUIRED } from '@/app/lib/step-up';
+import { hasStepUp, takeStepUp, STEP_UP_REQUIRED } from '@/app/lib/step-up';
 import { securityMail } from '@/app/lib/security-mail';
 import {
-  getMfa, saveMfa, deleteMfa, enableMfa, regenerateRecovery, mfaRequired, codeAttemptsExceeded,
+  getMfa, saveMfa, deleteMfa, enableMfa, regenerateRecovery, mfaRequired, codeAttemptsExceeded, matchTotp, cleanCode,
   newSecret, sealSecret, openSecret, base32, otpauthUri, qrSvg, groupKey,
 } from '@/app/lib/mfa';
 
@@ -70,11 +70,13 @@ export async function POST(request: Request) {
     const sealed = await kvGet(setupKey(who.email));
     const secret = sealed ? await openSecret(who.email, sealed) : null;
     if (!secret) return json({ error: 'setup_expired', message: 'This setup took too long. Start again.' }, 410);
+    // A wrong code keeps the step-up; a right one uses it up in one step (takeStepUp) before the app is turned on.
+    if ((await matchTotp(secret, cleanCode(body?.code), Date.now())) === null) { await log('auth.mfa_failed'); return wrong(); }
+    if (!(await takeStepUp(who.sessionId))) return json(STEP_UP_REQUIRED, 403);
     const codes = await enableMfa(who.email, secret, String(body?.code ?? ''));
     if (!codes) { await log('auth.mfa_failed'); return wrong(); }
     await kvDel(setupKey(who.email));
     await markSessionMfa(who.sessionId); // they just proved the app: this session counts as two-step
-    await spendStepUp(who.sessionId);
     await log('mfa.on');
     await securityMail(who.email, 'totp.on', activityCtx(request));
     return json({ enabled: true, recovery_codes: codes });
@@ -95,9 +97,11 @@ export async function POST(request: Request) {
     const rec = await getMfa(who.email);
     if ((await twoStep(who.email)).passkeys > 0) { if (rec) await saveMfa(who.email, { ...rec, totp: '', last_step: 0 }); await log('mfa.app_off'); }
     else { await deleteMfa(who.email); await log('mfa.off'); }
+    await securityMail(who.email, 'totp.off', activityCtx(request));
     return json({ enabled: false });
   }
   const codes = await regenerateRecovery(who.email);
   await log('mfa.recovery');
+  await securityMail(who.email, 'recovery.new', activityCtx(request));
   return json({ recovery_codes: codes });
 }

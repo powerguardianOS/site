@@ -4,6 +4,7 @@
 // Overview or the account. The page is kept over the sign-in under a strict allow-list; anything else is no page.
 // Run: npx tsx tests/relogin-keep.test.mts
 import { kv, seed, put, lic, check, done } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { createSession } from '../app/lib/session.ts';
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { NextRequest } from 'next/server';
@@ -65,6 +66,7 @@ check('→ sign in first (303 /login?next=console), ticket and page kept in shor
   && cookieVal(r, 'pg_open_next') === t && decodeURIComponent(cookieVal(r, 'pg_open_page') ?? '') === PAGE
   && cookies(r).every((c) => /HttpOnly; Secure; SameSite=Lax/.test(c)) && /Max-Age=600/.test(cookies(r).find((c) => c.startsWith('pg_open_page='))!), JSON.stringify(cookies(r)));
 const jar = `pg_open_next=${t}; pg_open_page=${cookieVal(r, 'pg_open_page')}`;
+await createAccount('acme@test');
 const vr = await verify(new NextRequest(SITE + '/api/auth/verify', {
   method: 'POST', body: new URLSearchParams({ token: await createMagicToken('acme@test') }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE, cookie: jar },

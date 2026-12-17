@@ -120,7 +120,7 @@ check('shares: Ann\'s invitation to Bob\'s site and her share index are gone', !
 check('…the share of her own site with Bob is gone, and Bob\'s index no longer lists that site', !kv.has(`share:annsite:${B}`) && kv.get('shares:by-email:' + B) === JSON.stringify(['othersite']));
 const late = await verifyPost(new NextRequest(SITE + '/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE }, body: new URLSearchParams({ token: pendingToken }).toString() }));
 check('a sign-in link asked for before the deletion no longer signs in', !/pg_session=[^;]+/.test(late.headers.get('set-cookie') ?? '') && !kv.has('account:' + A));
-check('the address can sign up again later: no leftovers under it', keysWith(A).filter((k) => !k.startsWith('reconfirm:') && !k.startsWith('rl:') && !k.startsWith('signin:')).length === 0, keysWith(A).join(','));
+check('the address can sign up again later: no leftovers under it', keysWith(A).filter((k) => !k.startsWith('reconfirm:') && !k.startsWith('take:reconfirm:') && !k.startsWith('rl:') && !k.startsWith('signin:')).length === 0, keysWith(A).join(','));
 
 console.log('\ntwo-step on: the step-up is the account\'s second step; no licenses → no extra question');
 const C = 'cat@x.test';

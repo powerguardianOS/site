@@ -20,6 +20,13 @@ export async function rateLimited(bucket: string, limit: number, windowSec: numb
   }
 }
 
+/** Whether a bucket is already at its limit, without counting this call (the count goes up with rateLimited only for
+ *  what should count, e.g. a refused passkey). Throws when KV cannot be read (callers fail closed). */
+export async function limitReached(bucket: string, limit: number, windowSec: number): Promise<boolean> {
+  const key = `rl:${bucket}:${Math.floor(Date.now() / (windowSec * 1000))}`;
+  return (parseInt((await kvGet(key)) ?? '0', 10) || 0) >= limit;
+}
+
 export function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') ?? request.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'unknown';
 }

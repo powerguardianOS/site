@@ -2,6 +2,7 @@
 // sites, and the SSO statement's mfa claim. Run: npx tsx tests/mfa.test.mts
 import { kv, seed, lic, check, done, PUBKEY, mails } from './harness.mts';
 import { NextRequest } from 'next/server';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { POST as confirmLink } from '../app/api/auth/verify/route.ts';
 import { GET as stepGet, POST as stepPost } from '../app/login/mfa/route.ts';
@@ -32,6 +33,7 @@ seed(
 const cookieOf = (r: Response, name: string) => (r.headers.get('set-cookie') ?? '').match(new RegExp(name + '=([^;]*)'))?.[1] ?? '';
 const loc = (r: Response) => new URL(r.headers.get('location') ?? '/', SITE);
 async function confirm(email: string, extraCookie = '') {
+  await createAccount(email);
   const token = await createMagicToken(email);
   return confirmLink(new NextRequest(SITE + '/api/auth/verify', {
     method: 'POST', body: new URLSearchParams({ token }).toString(),

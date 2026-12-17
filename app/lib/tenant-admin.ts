@@ -53,11 +53,14 @@ async function purgeTenant(target: string, licenses: LicenseRecord[], by: By): P
   });
   await step('feedback', () => deleteFeedbackOf(target));                         // FEEDBACK-1
   await step('passkeys', () => deleteAllPasskeys(target)); // PASSKEYS-1: a new account under this address never inherits them
-  await step('sessions', () => revokeAllSessions(target)); // B2 (SESSIONS-1): its signed-in browsers end at once
+  await step('sessions', () => revokeAllSessions(target, Date.now(), true)); // B2 (SESSIONS-1): its signed-in browsers end at once
   await step('activity', () => deleteActivity(target));
   await step('password', () => deletePassword(target));    // CLOUD-AUTH; before the second step, so a half-deleted
   await step('two-step', () => deleteMfa(target));         // account never keeps a password without it
   await step('account', () => deleteAccount(target));
+  // Once more after the account, and the index goes: a sign-in that was under way (a passkey) may have made a session
+  // after the first round; with the account gone no new one can be made (withSession, app/lib/signin-step.ts).
+  await step('late sessions', () => revokeAllSessions(target));
   return licenses.length;
 }
 const purge = async (target: string, licenses: LicenseRecord[], by: By): Promise<number | null> => {

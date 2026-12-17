@@ -3,7 +3,8 @@
 //     only) for the attestation object and the COSE public key;
 //   - registration: attestation format "none" only (no attestation chain is trusted or needed), clientData type,
 //     challenge and origin, rpIdHash, flags UP + UV, credential id, COSE key ES256 (-7, required) or EdDSA (-8);
-//   - assertion: the same clientData checks, rpIdHash, UP + UV, the signature over authData || SHA-256(clientDataJSON)
+//   - both: crossOrigin only absent or false; BS (backed up) only with BE (backup eligible);
+//   - assertion: the same clientData checks, rpIdHash, UP + UV, no attested credential data (AT), BE as registered, the signature over authData || SHA-256(clientDataJSON)
 //     (ES256: the DER signature converted to raw r||s), and the sign counter must grow (or stay 0 when the
 //     authenticator does not count, as synced passkeys do).
 // Every failure throws WebAuthnError with a short code; nothing here touches storage. app/lib/passkeys.ts holds the
@@ -104,7 +105,7 @@ function checkClientData(data: ClientData, type: 'webauthn.create' | 'webauthn.g
   if (data.type !== type) fail('type');
   if (!challenge || data.challenge !== challenge) fail('challenge');
   if (data.origin !== rp.origin) fail('origin');
-  if (data.crossOrigin === true) fail('origin'); // never inside another site's iframe
+  if (data.crossOrigin !== undefined && data.crossOrigin !== false) fail('origin'); // never inside another site's iframe (only absent or false)
 }
 
 export type AuthData = {
@@ -136,6 +137,7 @@ async function checkRp(auth: AuthData, rp: RelyingParty) {
   if (!eq(auth.rpIdHash, await sha256(rp.id))) fail('rp_id');
   if (!(auth.flags & FLAG_UP)) fail('user_presence');
   if (!(auth.flags & FLAG_UV)) fail('user_verification');
+  if ((auth.flags & FLAG_BS) && !(auth.flags & FLAG_BE)) fail('flags'); // backed up but not backup eligible: invalid
 }
 
 // ---------------------------------------------------------------- COSE → JWK
@@ -222,13 +224,17 @@ export function assertionUserHandle(cred: AssertionInput): string | null {
 
 export async function verifyAssertion(
   cred: AssertionInput, challenge: string, rp: RelyingParty,
-  stored: { alg: number; jwk: PublicJwk; counter: number }, allowed = ALLOWED_ALGS,
-): Promise<{ counter: number; backedUp: boolean }> {
+  stored: { alg: number; jwk: PublicJwk; counter: number; backupEligible?: boolean }, allowed = ALLOWED_ALGS,
+): Promise<{ counter: number; backupEligible: boolean; backedUp: boolean }> {
   const { raw, data } = readClientData(cred?.response?.clientDataJSON);
   checkClientData(data, 'webauthn.get', challenge, rp);
   const authBytes = bytesOf(cred?.response?.authenticatorData, 'auth_data');
   const auth = parseAuthData(authBytes);
+  if (auth.flags & FLAG_AT) fail('auth_data'); // attested credential data belongs to a registration only
   await checkRp(auth, rp);
+  // Backup eligibility is fixed when the passkey is made; a change means another authenticator (a record from before
+  // this was kept has no value: accepted, and the caller stores it).
+  if (stored.backupEligible !== undefined && stored.backupEligible !== !!(auth.flags & FLAG_BE)) fail('flags');
   if (!allowed.includes(stored.alg)) fail('alg');
   const sig = bytesOf(cred?.response?.signature, 'signature');
   const key = await importKey(stored.alg, stored.jwk);
@@ -240,7 +246,7 @@ export async function verifyAssertion(
   if (!ok) fail('signature');
   // A counter that does not grow means a cloned authenticator; 0 → 0 is an authenticator that does not count.
   if (!(auth.counter === 0 && stored.counter === 0) && auth.counter <= stored.counter) fail('counter');
-  return { counter: auth.counter, backedUp: !!(auth.flags & FLAG_BS) };
+  return { counter: auth.counter, backupEligible: !!(auth.flags & FLAG_BE), backedUp: !!(auth.flags & FLAG_BS) };
 }
 
 export function newChallenge(): string {

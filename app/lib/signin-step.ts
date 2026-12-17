@@ -3,7 +3,8 @@
 // 5 code tries) is kept under a random id in an HttpOnly cookie that only /login/mfa receives.
 import { NextResponse, type NextRequest } from 'next/server';
 import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
-import { createSession, type SignInMethod, type SecondStep } from '@/app/lib/session';
+import { createSession, deleteSession, type SignInMethod, type SecondStep } from '@/app/lib/session';
+import { getAccount } from '@/app/lib/accounts';
 import { logAudit } from '@/app/lib/audit';
 import { clientInfo, activityCtx } from '@/app/lib/client-info';
 import { mfaRequired, newSecret, sealSecret } from '@/app/lib/mfa';
@@ -86,9 +87,13 @@ export const methodLabel = (method: SignInMethod | undefined, via?: SecondStep) 
 
 // Sets pg_session and the security headers on a response that ends a sign-in. SESSIONS-1: the session notes the browser,
 // place and sign-in method, and the account's activity gets "Signed in".
+// Only for an account that exists, before and after the session is made: an account deleted while this sign-in ran
+// (a passkey sign-in during "Delete account") never keeps a session — deleted here, or by the removal's last step.
 export async function withSession(res: NextResponse, email: string, mfa: boolean, request?: Request,
   how: { method?: SignInMethod; via?: SecondStep } = {}): Promise<NextResponse> {
+  if (!(await getAccount(email))) throw new Error('no account');
   const cookie = await createSession(email, { mfa, method: how.method ?? 'link', via: how.via, client: clientInfo(request) });
+  if (!(await getAccount(email))) { await deleteSession(cookie); throw new Error('no account'); }
   await logAudit({ actor: email.toLowerCase(), role: 'owner', action: 'auth.signin', email: email.toLowerCase(), detail: methodLabel(how.method ?? 'link', how.via), ...activityCtx(request) });
   res.cookies.set('pg_session', cookie, { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 86400, path: '/' });
   res.cookies.set(STEP_COOKIE, '', { ...cookieOpts, maxAge: 0 });

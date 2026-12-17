@@ -33,7 +33,7 @@ export async function ownerGuard(request: Request): Promise<{ email: string; ses
 
 // ---- re-confirmation: sensitive actions need a fresh e-mail code on top of the session
 
-import { kvGet as kvGetChecked, kvPut as kvPutChecked, kvDel as kvDelChecked } from '@/app/lib/kv';
+import { kvGet as kvGetChecked, kvPut as kvPutChecked, kvDel as kvDelChecked, kvClaim, kvTake } from '@/app/lib/kv';
 // a failed read counts as "no code / not confirmed" (fail closed), a failed delete never blocks
 const kvGet = (k: string) => kvGetChecked(k).catch(() => null);
 const kvPut = (k: string, v: string, ttl: number) => kvPutChecked(k, v, ttl);
@@ -41,26 +41,41 @@ const kvDel = (k: string) => kvDelChecked(k).catch(() => {});
 // SEC-15: keyed on the session's hash (as session:h:), never the cookie itself: storage must not hold a usable id.
 const okKey = async (sessionId: string) => `reconfirm:ok:${await hashId(sessionId)}`;
 
+export const RECONFIRM_TRIES = 5;
+const RECONFIRM_TTL_S = 600;
+const codeKey = (email: string) => `reconfirm:code:${email}`;
+
 export async function sendReconfirmCode(email: string): Promise<void> {
-  const buf = new Uint32Array(1);
+  const buf = new Uint32Array(4);
   crypto.getRandomValues(buf);
   const code = String(100000 + (buf[0] % 900000));
-  await kvPut(`reconfirm:code:${email}`, JSON.stringify({ code, tries: 0 }), 600);
+  const id = [...buf.subarray(1)].map((x) => x.toString(16).padStart(8, '0')).join(''); // this code's own try slots
+  await kvPut(codeKey(email), JSON.stringify({ code, id }), RECONFIRM_TTL_S);
   await sendEmail(email, 'Confirm this action', `Your confirmation code is: ${code}\n\nIt is valid for 10 minutes. If you did not start this, do not enter it and contact us right away.\n\n— PowerGuardian`, { code });
 }
 
-export async function verifyReconfirmCode(email: string, sessionId: string, code: unknown): Promise<boolean> {
-  const raw = await kvGet(`reconfirm:code:${email}`);
-  if (!raw || typeof code !== 'string') return false;
-  const rec = JSON.parse(raw) as { code: string; tries: number };
-  if (rec.tries >= 5) { await kvDel(`reconfirm:code:${email}`); return false; }
-  if (rec.code !== code.trim()) {
-    await kvPut(`reconfirm:code:${email}`, JSON.stringify({ ...rec, tries: rec.tries + 1 }), 600);
-    return false;
+// Every try first claims one of the code's RECONFIRM_TRIES slots (kvClaim: one claimer per slot; on D1 atomic), so
+// parallel requests cannot each read "0 tries" and guess on (a counter in the record let 200 parallel guesses through).
+// No slot left: the code is gone ('too_many', nothing was compared). The right code is taken once (kvTake).
+async function claimTry(email: string, id: string): Promise<boolean> {
+  for (let i = 0; i < RECONFIRM_TRIES; i++) {
+    if (await kvClaim(`reconfirm:try:${email}:${id}:${i}`, RECONFIRM_TTL_S).catch(() => false)) return true;
   }
-  await kvDel(`reconfirm:code:${email}`);
-  await kvPut(await okKey(sessionId), '1', 600);
-  return true;
+  return false;
+}
+
+export type ReconfirmResult = 'ok' | 'wrong' | 'too_many';
+export async function verifyReconfirmCode(email: string, sessionId: string, code: unknown): Promise<ReconfirmResult> {
+  const raw = await kvGet(codeKey(email));
+  if (!raw || typeof code !== 'string') return 'wrong';
+  let rec: { code?: unknown; id?: unknown };
+  try { rec = JSON.parse(raw); } catch { return 'wrong'; }
+  if (typeof rec.code !== 'string' || typeof rec.id !== 'string') return 'wrong'; // a code from before slots: ask a new one
+  if (!(await claimTry(email, rec.id))) { await kvDel(codeKey(email)); return 'too_many'; }
+  if (rec.code !== code.trim()) return 'wrong';
+  if (!(await kvTake(codeKey(email)).catch(() => false))) return 'wrong';
+  await kvPut(await okKey(sessionId), '1', RECONFIRM_TTL_S);
+  return 'ok';
 }
 
 export async function isReconfirmed(sessionId: string): Promise<boolean> {

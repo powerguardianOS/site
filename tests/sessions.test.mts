@@ -4,6 +4,7 @@
 // fresh-cookie grace (LOGIN-1). Only the owner sees or ends their own sessions.
 // Run: npx tsx tests/sessions.test.mts
 import { kv, seed, lic, check, done } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { NextRequest } from 'next/server';
 
 process.env.RELAY_MINT_SECRET = 'mint-secret';
@@ -182,6 +183,7 @@ check('index capped at 20', JSON.parse(kv.get('sessions:cap@x.test')!).length ==
 check('the two oldest are dead, the newest alive', (await S.getSession(many[0])) === null && (await S.getSession(many[1])) === null && (await S.getSession(many.at(-1)!)) === 'cap@x.test');
 
 console.log('\nactivity: what happened on the account');
+await createAccount('new@x.test');
 const t = await createMagicToken('new@x.test');
 const ok = await confirmLink(new NextRequest(SITE + '/api/auth/verify', { method: 'POST', body: new URLSearchParams({ token: t }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE, 'user-agent': IPHONE, 'cf-connecting-ip': '178.229.10.20', 'cf-ipcountry': 'NL', 'cf-ipcity': 'Utrecht' } }));

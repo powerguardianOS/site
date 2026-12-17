@@ -2,6 +2,7 @@
 // the real route handlers: account page (add / remove with fresh confirmation), passwordless sign-in, the two-step page
 // (verify + setup for accounts with sites), /login's visible "Use your passkey" (CLOUD-AUTH). Run: npx tsx tests/passkeys.test.mts
 import { kv, seed, lic, check, done, mails } from './harness.mts';
+import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever ends in a session for an existing account
 import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { SoftAuthenticator, cbor, b64u as nb64u } from '../scripts/soft-authenticator.mjs';
@@ -81,6 +82,7 @@ const acct = (session: string, body?: unknown, origin = SITE) => body === undefi
   : acctPost(new Request(SITE + '/api/account/passkeys', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin, cookie: 'pg_session=' + session } }));
 const mfaApi = (session: string, body: unknown) => mfaPost(new Request(SITE + '/api/account/mfa', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_session=' + session } }));
 async function confirm(email: string) {
+  await createAccount(email);
   const token = await createMagicToken(email);
   return confirmLink(new NextRequest(SITE + '/api/auth/verify', { method: 'POST', body: new URLSearchParams({ token }).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SITE } }));
 }
@@ -101,6 +103,7 @@ const audits = () => [...kv.entries()].filter(([k]) => k.startsWith('audit:')).m
 const clearLimits = () => { for (const k of [...kv.keys()].filter((k) => k.startsWith('rl:'))) kv.delete(k); };
 
 console.log('\naccount page: add a passkey (account without sites, two-step off)');
+await createAccount('plain@x.test');
 const plainS = await createSession('plain@x.test');
 const phone = new SoftAuthenticator({ origin: SITE, aaguid: Uint8Array.from(Buffer.from('fbfc3007154e4ecc8c0b6e020557d7bd', 'hex')) });
 console.log('B2 step-up: a stolen session alone cannot add a second step (two-step off → e-mail code)');

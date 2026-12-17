@@ -253,11 +253,13 @@ export async function revokeSession(email: string, ref: string, now = Date.now()
   return rec ? { ...rec, h: hit.h } : { email, expires: hit.exp, h: hit.h };
 }
 
-// B2: the account is deleted — every session of it ends at once (tombstones) and the index goes.
-export async function revokeAllSessions(email: string, now = Date.now()): Promise<number> {
+// B2: the account is deleted — every session of it ends at once (tombstones) and the index goes. keepIndex: the index
+// stays (the removal's first round): a sign-in finishing meanwhile adds its session to the index, and deleting the index
+// here could drop it before the last round (after the account is gone) reads it.
+export async function revokeAllSessions(email: string, now = Date.now(), keepIndex = false): Promise<number> {
   const list = await readIndex(email, now);
   for (const e of list) await tombstone(e.h, email, now, e.exp);
-  await kvDel(indexKey(email));
+  if (!keepIndex) await kvDel(indexKey(email));
   return list.length;
 }
 

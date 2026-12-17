@@ -13,6 +13,8 @@ export type EmailOptions = {
   // turned into links (a visitor's URL stays text).
   fields?: [string, string][];
   visitor?: { label: string; text: string };
+  // The text holds what someone typed (a passkey's name): nothing in it becomes a link; the button stays the only one.
+  noLinks?: boolean;
 };
 
 const GREEN = '#00C66F';
@@ -37,7 +39,7 @@ function paragraphs(text: string, skipUrl?: string): string[] {
 }
 
 export function renderEmailHtml(subject: string, text: string, opts: EmailOptions = {}): string {
-  const { button, code, heading, lead, fields, visitor } = opts;
+  const { button, code, heading, lead, fields, visitor, noLinks } = opts;
   const body = paragraphs(text, button?.url);
 
   // When a code box is shown, drop the plain "code is: 123456" line — the
@@ -47,7 +49,7 @@ export function renderEmailHtml(subject: string, text: string, opts: EmailOption
   if (fields || visitor) shown.splice(1); // admin notice: the HTML shows the rows and the box; the rest of the text is the plain part
   const intro = shown.map(
     (p) =>
-      `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2933;" class="pg-text">${linkify(esc(p)).replace(/\n/g, '<br>')}</p>`,
+      `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2933;" class="pg-text">${(noLinks ? esc(p) : linkify(esc(p))).replace(/\n/g, '<br>')}</p>`,
   );
   const preheader = esc((shown[0] ?? subject).slice(0, 110));
 

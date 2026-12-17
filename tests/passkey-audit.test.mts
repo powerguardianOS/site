@@ -1,0 +1,386 @@
+// PASSKEY-AUDIT (Dec 2026): the findings of the two passkey sign-in audits, each as a check that failed before the fix.
+// Run: npx tsx tests/passkey-audit.test.mts        (KV_BACKEND=d1: the same against D1)
+// Parallel requests run with a random delay per store call. KV alone has no atomic writes (kvTake/kvClaim close the
+// window for parallel requests at one edge location, they are not locks), so the races that need one taker are run
+// with delays on D1 and in lockstep on KV; everything else runs with delays on both.
+import { kv, seed, check, done, mails } from './harness.mts';
+import { NextRequest } from 'next/server';
+import { SoftAuthenticator, cbor } from '../scripts/soft-authenticator.mjs';
+import * as W from '../app/lib/webauthn.ts';
+import * as P from '../app/lib/passkeys.ts';
+import { kvAtomic } from '../app/lib/kv.ts';
+import { createSession, getSessionInfo } from '../app/lib/session.ts';
+import { createAccount } from '../app/lib/accounts.ts';
+import { deleteTenant } from '../app/lib/tenant-admin.ts';
+import { sendReconfirmCode, verifyReconfirmCode } from '../app/lib/owner.ts';
+import { securityMail } from '../app/lib/security-mail.ts';
+import { saveMfa, sealSecret, newSecret, hashRecoveryCodes, totpAt, stepOf, unbase32 } from '../app/lib/mfa.ts';
+import { hasStepUp } from '../app/lib/step-up.ts';
+import { POST as pkOptions } from '../app/api/auth/passkey/options/route.ts';
+import { POST as pkVerify } from '../app/api/auth/passkey/verify/route.ts';
+import { POST as acctPost } from '../app/api/account/passkeys/route.ts';
+import { POST as mfaPost } from '../app/api/account/mfa/route.ts';
+import { POST as stepPost } from '../app/api/account/step-up/route.ts';
+
+process.env.BREVO_API_KEY = 'x';
+const SITE = 'https://powerguardian.cloud';
+const RP = { id: 'powerguardian.cloud', origin: SITE };
+const harnessFetch = (globalThis as any).fetch;
+let LAT = 0;
+// A removal that must land in the middle of a sign-in: `hook` runs once, right before the first write of a key it
+// matches (KV PUT, or D1 INSERT), whichever store this run uses.
+let hook: { match: (k: string) => boolean; run: () => Promise<unknown> } | null = null;
+const written = (u: string, i: any): string | null => {
+  if (i?.method === 'PUT') { const m = u.match(/values\/([^?]+)/); return m ? decodeURIComponent(m[1]) : null; }
+  if (/\/d1\/database\//.test(u) && typeof i?.body === 'string') { const b = JSON.parse(i.body); return /^INSERT INTO kv/.test(b.sql) ? b.params[0] : null; }
+  return null;
+};
+(globalThis as any).fetch = async (u: any, i: any) => {
+  if (LAT) await new Promise((r) => setTimeout(r, Math.random() * LAT));
+  const k = hook ? written(String(u), i) : null;
+  if (hook && k && hook.match(k)) { const h = hook; hook = null; await h.run(); }
+  return harnessFetch(u, i);
+};
+const signInWrite = (email: string) => (k: string) => k === 'passkeys:' + email || k.startsWith('passkey:use:');
+const RACE_LAT = kvAtomic() ? 20 : 0;
+seed();
+
+const res = async (p: Promise<unknown>) => { try { await p; return 'ok'; } catch (e: any) { return e instanceof W.WebAuthnError ? e.code : 'other:' + String(e?.message ?? e); } };
+const cookieOf = (r: Response, n: string) => (r.headers.get('set-cookie') ?? '').match(new RegExp(n + '=([^;]*)'))?.[1] ?? '';
+const j = async (r: Response) => ({ status: r.status, ...(await r.json().catch(() => ({}))) });
+let ipN = 0;
+const ip = () => `198.51.100.${(ipN++ % 250) + 1}`;
+const post = (url: string, s: string, body: unknown, from = ip()) => new Request(SITE + url, { method: 'POST', body: JSON.stringify(body),
+  headers: { 'content-type': 'application/json', origin: SITE, cookie: 'pg_session=' + s, 'cf-connecting-ip': from } });
+const acct = (s: string, body: unknown) => acctPost(post('/api/account/passkeys', s, body));
+const mfa = (s: string, body: unknown) => mfaPost(post('/api/account/mfa', s, body));
+const stepApi = (s: string, body: unknown, from?: string) => stepPost(post('/api/account/step-up', s, body, from));
+const opts = async () => { const r = await pkOptions(new Request(SITE + '/api/auth/passkey/options', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', origin: SITE, 'cf-connecting-ip': ip() } })); return { bind: cookieOf(r, 'pg_pk'), ...(await r.json()) }; };
+const verify = (bind: string, credential: unknown) => pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: JSON.stringify({ credential }),
+  headers: { 'content-type': 'application/json', origin: SITE, cookie: bind ? `pg_pk=${bind}` : '', 'cf-connecting-ip': ip() } }));
+const clearLimits = () => { for (const k of [...kv.keys()].filter((k) => k.startsWith('rl:'))) kv.delete(k); };
+const lastCode = (to: string) => [...mails].reverse().find((m) => m.to === to)!.text.match(/\b(\d{6})\b/)![1];
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+const credKey = async (id: string) => 'passkey:cred:' + hex(await W.sha256(id));
+const usageKey = async (id: string) => 'passkey:use:' + hex(await W.sha256(id));
+// A signed-in account whose session passed the e-mail step-up (two-step off), ready to add a passkey.
+async function owner(email: string): Promise<string> {
+  await createAccount(email);
+  const s = await createSession(email);
+  await stepApi(s, { action: 'start' });
+  await stepApi(s, { action: 'verify', code: lastCode(email) });
+  return s;
+}
+async function addPasskeyCred(s: string, a: SoftAuthenticator, name?: string) {
+  const o = await j(await acct(s, { action: 'options' }));
+  const reg = await a.create(o.publicKey);
+  return { reg, r: await j(await acct(s, { action: 'register', credential: reg, name })) };
+}
+async function stepUpWithPasskey(s: string, a: SoftAuthenticator) {
+  const co = await j(await acct(s, { action: 'confirm-options' }));
+  return j(await stepApi(s, { action: 'verify', credential: await a.get(co.publicKey) }));
+}
+
+// An authenticator whose flags byte the test sets.
+class Flags extends SoftAuthenticator {
+  flags?: number; extra?: Uint8Array;
+  async authData(a: any) {
+    const d: Uint8Array = await super.authData(a);
+    if (this.flags !== undefined) d[32] = this.flags | (a.attested ? 0x40 : 0);
+    return this.extra ? new Uint8Array([...d, ...this.extra]) : d;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ verifier (crypto)
+console.log('verifier: flags, crossOrigin');
+{
+  const a = new Flags({ origin: SITE }); a.flags = 0x01 | 0x04 | 0x10; // BS without BE
+  const ch = W.newChallenge();
+  check('[crypto-L4] registration with BS=1 but BE=0 → refused (flags)', (await res(W.verifyRegistration(await a.create({ challenge: ch, user: { id: 'AA' } }), ch, RP))) === 'flags');
+}
+{
+  const a = new Flags({ origin: SITE }); a.flags = 0x05; // BE=0
+  let ch = W.newChallenge();
+  const reg = await W.verifyRegistration(await a.create({ challenge: ch, user: { id: 'AA' } }), ch, RP);
+  a.flags = 0x05 | 0x18; ch = W.newChallenge();
+  const as = await a.get({ challenge: ch });
+  check('[crypto-L4] assertion with BE=1 for a passkey registered with BE=0 → refused (flags)', (await res(W.verifyAssertion(as, ch, RP, { ...reg, backupEligible: reg.backupEligible }))) === 'flags');
+  check('[crypto-L4] a record from before BE was kept (no value) → accepted, BE reported to store', (await W.verifyAssertion(as, ch, RP, { alg: reg.alg, jwk: reg.jwk, counter: 0 })).backupEligible === true);
+}
+{
+  const a = new Flags({ origin: SITE }); let ch = W.newChallenge();
+  const reg = await W.verifyRegistration(await a.create({ challenge: ch, user: { id: 'AA' } }), ch, RP);
+  ch = W.newChallenge();
+  a.flags = 0x05 | 0x40; a.extra = new Uint8Array([...new Uint8Array(16), 0, 16, ...new Uint8Array(16).fill(1), ...cbor(new Map([[1, 2]]))]);
+  check('[crypto] assertion with AT=1 (attested data, signed by the real key) → refused', (await res(W.verifyAssertion(await a.get({ challenge: ch }), ch, RP, reg))) === 'auth_data');
+}
+{
+  const a = new SoftAuthenticator({ origin: SITE }); let ch = W.newChallenge();
+  const reg = await W.verifyRegistration(await a.create({ challenge: ch, user: { id: 'AA' } }), ch, RP);
+  const got: string[] = [];
+  for (const co of ['true', 1, 'false', null]) { ch = W.newChallenge(); got.push(await res(W.verifyAssertion(await a.get({ challenge: ch }, { crossOrigin: co }), ch, RP, reg))); }
+  check('[crypto] crossOrigin "true" / 1 / "false" / null → refused (origin)', got.every((g) => g === 'origin'), got.join(' '));
+  ch = W.newChallenge(); const okFalse = await res(W.verifyAssertion(await a.get({ challenge: ch }, { crossOrigin: false }), ch, RP, reg));
+  ch = W.newChallenge(); const okNone = await res(W.verifyAssertion(await a.get({ challenge: ch }), ch, RP, reg));
+  check('[crypto] crossOrigin false or absent → accepted', okFalse === 'ok' && okNone === 'ok');
+}
+
+// ------------------------------------------------------------------------------------------------ lib flows
+console.log('\npasskeys: user handle, single-use challenge, backup eligibility, concurrent removal');
+const V = 'victim@x.test';
+const phone = new SoftAuthenticator({ origin: SITE });
+await P.finishRegistration('register', 'session:S1', V, await phone.create(await P.creationOptions('register', 'session:S1', V)), 'Phone', '');
+{
+  let ro = await P.requestOptions('signin', 'cookie:C1');
+  check('[crypto-L2] passwordless sign-in without a user handle → refused', (await res(P.finishAssertion('signin', 'cookie:C1', await phone.get(ro, { userHandle: null })))) === 'user_handle');
+  ro = await P.requestOptions('signin', 'cookie:C1b');
+  check('[crypto-L2] passwordless sign-in with the right user handle → accepted', (await res(P.finishAssertion('signin', 'cookie:C1b', await phone.get(ro)))) === 'ok');
+  ro = await P.requestOptions('step', 'step:X1', V);
+  check('two-step page (account known) without a user handle → still accepted', (await res(P.finishAssertion('step', 'step:X1', await phone.get(ro, { userHandle: null }), V))) === 'ok');
+}
+{
+  LAT = RACE_LAT;
+  const ro = await P.requestOptions('signin', 'cookie:C2');
+  const as = await phone.get(ro);
+  const r = await Promise.all([1, 2, 3].map(() => res(P.finishAssertion('signin', 'cookie:C2', JSON.parse(JSON.stringify(as))))));
+  LAT = 0;
+  check('[L1] one signed answer sent 3× at once → exactly one accepted', r.filter((x) => x === 'ok').length === 1, r.join(' / '));
+}
+{
+  const E = 'be@x.test'; const a = new Flags({ origin: SITE }); a.flags = 0x05; // registered with BE=0
+  await P.finishRegistration('register', 'session:B', E, await a.create(await P.creationOptions('register', 'session:B', E)), '', '');
+  const rec = JSON.parse(kv.get('passkeys:' + E)!);
+  check('[crypto-L4] backup eligibility is stored at registration', rec.creds[0].be === false);
+  delete rec.creds[0].be; kv.set('passkeys:' + E, JSON.stringify(rec)); // a record from before
+  let ro = await P.requestOptions('signin', 'cookie:B1');
+  check('[crypto-L4] old record without BE: sign-in accepted', (await res(P.finishAssertion('signin', 'cookie:B1', await a.get(ro)))) === 'ok');
+  a.flags = 0x05 | 0x18; ro = await P.requestOptions('signin', 'cookie:B2');
+  check('[crypto-L4] …and BE is kept from then on: a changed BE is refused', (await res(P.finishAssertion('signin', 'cookie:B2', await a.get(ro)))) === 'flags');
+}
+{
+  const E = 'race@x.test';
+  const k1 = new SoftAuthenticator({ origin: SITE }); const k2 = new SoftAuthenticator({ origin: SITE });
+  await P.finishRegistration('register', 'session:R', E, await k1.create(await P.creationOptions('register', 'session:R', E)), '', '');
+  await P.finishRegistration('register', 'session:R', E, await k2.create(await P.creationOptions('register', 'session:R', E)), '', '');
+  const id2 = [...k2.creds.keys()][0];
+  const ro = await P.requestOptions('signin', 'cookie:R');
+  hook = { match: signInWrite(E), run: () => P.removePasskey(E, id2) }; // removed after the signature checked out
+  const r = await res(P.finishAssertion('signin', 'cookie:R', await k2.get(ro)));
+  hook = null;
+  const after = (await P.getPasskeys(E))!.creds.map((c) => c.id);
+  check('[L2] a passkey removed while it signs in → that sign-in is refused', r === 'unknown_credential', r);
+  check('[L2] …and it is not back in the record, index or use', !after.includes(id2) && !kv.has(await credKey(id2)) && !kv.has(await usageKey(id2)) && after.length === 1);
+}
+
+// ------------------------------------------------------------------------------------------------ routes
+console.log('\nroutes: replay, lockout, ghost passkey, names in mail');
+clearLimits();
+const E = 'owner@x.test';
+const s = await owner(E);
+const A = new SoftAuthenticator({ origin: SITE }); const B = new SoftAuthenticator({ origin: SITE });
+const before = mails.length;
+const { reg: regA, r: ra } = await addPasskeyCred(s, A, 'Ignore if you https://evil.example/fix or www.evil.example');
+const stored = (await P.getPasskeys(E))!.creds[0].name;
+check('[L3] a passkey name with a web address is stored without it', ra.status === 200 && !/evil|https?:|www\./i.test(stored), JSON.stringify(stored));
+const added = mails.slice(before).find((m) => m.to === E && /passkey was added/.test(m.subject));
+check('[L3] the "passkey added" mail has no attacker link', !!added && !/evil/.test(added.html) && !/evil/.test(added.text));
+{
+  const n = mails.length;
+  await securityMail('n@x.test', 'passkey.add', { name: 'Old https://evil.example/x' }); // a name stored before cleanName dropped addresses
+  check('[L3] a security mail never turns a name into a link', !mails[n].html.includes('href="https://evil.example'));
+}
+await stepUpWithPasskey(s, A);
+const { reg: regB, r: rb } = await addPasskeyCred(s, B);
+check('setup: passkey B added', rb.status === 200);
+clearLimits();
+
+{
+  LAT = RACE_LAT;
+  const so = await opts();
+  const as = await A.get(so.publicKey);
+  const rs = await Promise.all([1, 2, 3].map(() => verify(so.bind, as)));
+  LAT = 0;
+  const ok = rs.filter((r) => r.status === 200 && cookieOf(r, 'pg_session')).length;
+  check('[L1] one assertion, 3 parallel sign-ins → one session', ok === 1, String(ok));
+}
+clearLimits();
+{
+  const junk = { id: regA.id, rawId: regA.id, type: 'public-key', response: { clientDataJSON: 'AA', authenticatorData: 'AA', signature: 'AA' } };
+  for (let i = 0; i < 12; i++) await verify('', junk);
+  const so = await opts();
+  const legit = await verify(so.bind, await A.get(so.publicKey));
+  check('[M3] 12 requests with only the victim\'s credential id → the real passkey still signs in', legit.status === 200, String(legit.status));
+  const codeTry = await j(await stepApi(s, { action: 'verify', code: '000000' }));
+  check('[M3] …and they did not use up the account\'s code limit', codeTry.status === 401, String(codeTry.status));
+}
+{
+  // a wrong signature over a valid challenge counts in the passkey bucket of its own
+  let last = 0;
+  for (let i = 0; i < 11; i++) {
+    const so = await opts();
+    const as: any = await A.get(so.publicKey);
+    as.response.signature = Buffer.from('3006020101020101', 'hex').toString('base64url');
+    last = (await verify(so.bind, as)).status;
+  }
+  check('[M3] refused passkeys with a valid challenge still count (11th → 429)', last === 429, String(last));
+}
+clearLimits();
+{
+  const ipFixed = '203.0.113.9';
+  let last = 0;
+  for (let i = 0; i < 21; i++) {
+    last = (await pkVerify(new NextRequest(SITE + '/api/auth/passkey/verify', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json', origin: SITE, 'cf-connecting-ip': ipFixed } }))).status;
+  }
+  check('[M3] the per-IP limit holds before anything else (21st → 429)', last === 429, String(last));
+}
+clearLimits();
+{
+  const co = await j(await acct(s, { action: 'confirm-options' }));
+  const confirmCred = await B.get(co.publicKey, { useId: regB.id }); // B confirms its own removal (A's counter is busy)
+  const so = await opts();
+  const signinCred = await A.get(so.publicKey);
+  let rm0: Response | null = null;
+  hook = { match: signInWrite(E), run: async () => { rm0 = await acct(s, { action: 'remove', id: regB.id, credential: confirmCred }); } };
+  const vr = await verify(so.bind, signinCred);
+  hook = null;
+  rm0 ??= await acct(s, { action: 'remove', id: regB.id, credential: confirmCred });
+  const after = (await P.getPasskeys(E))!.creds.map((c) => c.id);
+  check('[L2] B removed while A signs in → A signs in, B stays removed', vr.status === 200 && rm0.status === 200 && !after.includes(regB.id) && after.includes(regA.id), `${vr.status} ${rm0.status}`);
+  const rm = mails.filter((m) => m.to === E && /passkey was removed/.test(m.subject));
+  check('[L4] passkey removed → security mail', rm.length === 1);
+}
+
+// ------------------------------------------------------------------------------------------------ step-up codes (M1)
+console.log('\nstep-up: the mailed 6-digit code');
+clearLimits();
+{
+  const X = 'brute@x.test';
+  await sendReconfirmCode(X);
+  const real = lastCode(X);
+  const wrong = Array.from({ length: 50 }, (_, i) => String(100000 + ((Number(real) - 100000 + 1 + i) % 900000)));
+  LAT = 20;
+  const r = await Promise.all(wrong.map((g) => verifyReconfirmCode(X, 'sess-x', g)));
+  LAT = 0;
+  const compared = r.filter((x) => x === 'wrong').length;
+  check('[M1] 50 parallel wrong guesses, then the right code → refused (5 tries per code, counted per try)', (await verifyReconfirmCode(X, 'sess-x', real)) !== 'ok', `${compared} compared`);
+  if (kvAtomic()) check('[M1] D1: at most 5 of the 50 were compared with the code', compared <= 5, String(compared));
+  await sendReconfirmCode(X);
+  const c2 = lastCode(X);
+  const okAfterTypo = (await verifyReconfirmCode(X, 'sess-y', '000000')) === 'wrong' && (await verifyReconfirmCode(X, 'sess-y', c2)) === 'ok';
+  check('a new code: one typo, then the right code → accepted', okAfterTypo);
+  check('…and that code works once', (await verifyReconfirmCode(X, 'sess-z', c2)) !== 'ok');
+}
+clearLimits();
+{
+  const X = 'nofactor@x.test';
+  const sx = await createSession(X); // a stolen session, two-step off
+  await stepApi(sx, { action: 'start' });
+  const real = lastCode(X);
+  const guesses = Array.from({ length: 200 }, (_, i) => String(100000 + ((Number(real) - 100000 + 1 + i) % 900000)));
+  LAT = 20;
+  const rs = await Promise.all(guesses.map((g) => stepApi(sx, { action: 'verify', code: g }, '192.0.2.7')));
+  LAT = 0;
+  const after = (await stepApi(sx, { action: 'verify', code: real }, '192.0.2.8')).status;
+  check('[M1] 200 parallel guesses through the route, then the right code → refused', rs.every((r) => r.status !== 200) && after !== 200, String(after));
+}
+clearLimits();
+{
+  const X = 'limit@x.test';
+  const sx = await createSession(X);
+  let last = 0;
+  for (let i = 0; i < 11; i++) {
+    if (i % 5 === 0) await stepApi(sx, { action: 'start' });
+    last = (await stepApi(sx, { action: 'verify', code: '000000' })).status;
+  }
+  check('[M1] the mailed code shares the account\'s code limit (11th try → 429)', last === 429, String(last));
+}
+clearLimits();
+{
+  let last = 0;
+  for (let i = 0; i < 31; i++) {
+    const sx = await createSession(`ip${i}@x.test`);
+    last = (await stepApi(sx, { action: 'verify', code: '000000' }, '192.0.2.99')).status;
+  }
+  check('[M1] step-up verify is limited per IP across accounts (31st → 429)', last === 429, String(last));
+}
+clearLimits();
+
+// ------------------------------------------------------------------------------------------------ atomic step-up use
+console.log('\nadding a second step uses the step-up once');
+{
+  const X = 'twice@x.test';
+  const sx = await owner(X);
+  const k1 = new SoftAuthenticator({ origin: SITE }); const k2 = new SoftAuthenticator({ origin: SITE });
+  const o1 = await j(await acct(sx, { action: 'options' }));
+  const o2 = await j(await acct(sx, { action: 'options' }));
+  const [c1, c2] = [await k1.create(o1.publicKey), await k2.create(o2.publicKey)];
+  LAT = RACE_LAT;
+  const r = await Promise.all([acct(sx, { action: 'register', credential: c1 }), acct(sx, { action: 'register', credential: c2 })]);
+  LAT = 0;
+  check('[Info] two passkeys registered at once on one step-up → one added', r.filter((x) => x.status === 200).length === 1 && (await P.passkeyCount(X)) === 1, r.map((x) => x.status).join(' / '));
+  const late = await j(await acct(sx, { action: 'options' }));
+  check('[Info] the step-up is used up afterwards', late.status === 403 && late.error === 'step_up');
+}
+{
+  const X = 'app@x.test';
+  const sx = await owner(X);
+  const st = await j(await mfa(sx, { action: 'start' }));
+  const typo = await j(await mfa(sx, { action: 'confirm', code: '000000' }));
+  const good = await totpAt(unbase32(st.key.replace(/\s/g, '')), stepOf(Date.now()));
+  const ok = await j(await mfa(sx, { action: 'confirm', code: good }));
+  check('[Info] authenticator app: a typo keeps the step-up, the right code turns it on', typo.status === 401 && ok.status === 200 && ok.enabled === true, `${typo.status} ${ok.status}`);
+  check('[Info] …and the step-up is used up', !(await hasStepUp(sx)));
+}
+
+// ------------------------------------------------------------------------------------------------ security mails (L4)
+console.log('\nsecurity mails');
+clearLimits();
+{
+  const X = 'mails@x.test';
+  await createAccount(X);
+  const sx = await createSession(X, { mfa: true });
+  const secret = newSecret();
+  const codes = ['aaaa-bbbb-cccc', 'dddd-eeee-ffff'];
+  await saveMfa(X, { v: 1, totp: await sealSecret(X, secret), created_at: new Date().toISOString(), last_step: 0, recovery: await hashRecoveryCodes(X, codes), recovery_created_at: new Date().toISOString() });
+  const rec = await j(await mfa(sx, { action: 'recovery', code: await totpAt(secret, stepOf(Date.now())) }));
+  check('[L4] new recovery codes → security mail', rec.status === 200 && mails.some((m) => m.to === X && /New recovery codes/.test(m.subject)));
+  const off = await j(await mfa(sx, { action: 'remove', code: rec.recovery_codes[0] }));
+  check('[L4] authenticator app turned off → security mail', off.status === 200 && mails.some((m) => m.to === X && /authenticator app was turned off/.test(m.subject)));
+}
+
+// ------------------------------------------------------------------------------------------------ account deletion (M2)
+console.log('\naccount deletion while a passkey signs in');
+clearLimits();
+{
+  let hits = 0, alive = 0, left = 0;
+  for (let n = 0; n < 15; n++) {
+    const X = `del${n}@x.test`;
+    const sx = await owner(X);
+    const k = new SoftAuthenticator({ origin: SITE });
+    const { reg } = await addPasskeyCred(sx, k);
+    const so = await opts(); const as = await k.get(so.publicKey);
+    LAT = 30;
+    const [vr] = await Promise.all([verify(so.bind, as), deleteTenant(X, X, 'admin@powerguardian.cloud')]);
+    LAT = 0;
+    if ((await P.getPasskeys(X)) || (await P.twoStep(X)).on) hits++;
+    const c = decodeURIComponent(cookieOf(vr, 'pg_session'));
+    if (c && await getSessionInfo(c, Date.now() + 130_000)) alive++;
+    if (kv.has(await usageKey(reg.id)) || kv.has(await credKey(reg.id))) left++;
+    clearLimits();
+  }
+  check('[M2] passkey record back after account delete (concurrent passkey sign-in): 0/15', hits === 0, `${hits}/15`);
+  check('[M2] session from that sign-in alive after delete: 0/15', alive === 0, `${alive}/15`);
+  check('[M2] nothing of the passkey left after delete: 0/15', left === 0, `${left}/15`);
+}
+{
+  const X = 'gone@x.test';
+  const sx = await owner(X);
+  const k = new SoftAuthenticator({ origin: SITE });
+  await addPasskeyCred(sx, k);
+  kv.delete('account:' + X); // the account went, the passkey index stayed (a removal that stopped half-way)
+  const so = await opts();
+  const r = await verify(so.bind, await k.get(so.publicKey));
+  check('[M2] no session for an address without an account', r.status !== 200 && !cookieOf(r, 'pg_session'), String(r.status));
+}
+
+done();
