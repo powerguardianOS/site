@@ -15,6 +15,25 @@ import { kvGet, kvPut, kvDel } from '@/app/lib/kv';
 export const SWITCH_TTL_S = 600;
 export const TICKET_RE = /^[0-9a-f]{48}$/;
 
+// RELOGIN-KEEP: the switcher sends the page to open as a fragment (#/s/<site>/<page>). A fragment never reaches the
+// server and is lost on the way through a sign-in (another tab for the mail link, a form POST, a passkey), so the
+// /console/open page without a session reads it once and hands it over as ?p=, kept next to the ticket in pg_open_page
+// and given back to the target console as its fragment. Strict allow-list, the shapes the controller's site switcher
+// makes (pgSwitchPath): /s/<slug>/<page>, /s/<slug>/settings/<tab>, /s/<slug>/logbook?tab=<tab>; lower-case letters,
+// digits and '-' only. Anything else is no page (the console opens on its Overview). The controller checks it again.
+export const OPEN_PAGE_COOKIE = 'pg_open_page';
+export const SWITCH_PAGE_RE = /^\/s\/[a-z0-9-]{1,40}\/(?:settings\/[a-z0-9-]{1,40}|logbook\?tab=[a-z0-9-]{1,40}|[a-z0-9-]{1,40})$/;
+export function safeSwitchPage(p: unknown): string {
+  return typeof p === 'string' && p.length <= 128 && SWITCH_PAGE_RE.test(p) ? p : '';
+}
+
+// Where a sign-in continues for a remembered switch ticket (and page), or '' when the ticket is not a valid one.
+export function openTarget(t: string, page: string): string {
+  if (!TICKET_RE.test(t)) return '';
+  const p = safeSwitchPage(page);
+  return '/console/open?' + new URLSearchParams(p ? { t, p } : { t }).toString();
+}
+
 // lan: the site switcher on the LAN — the ticket then ends on that private address (from the site's own heartbeat,
 // never from the request) with ?sso=auto, instead of a relay console link.
 export type SwitchTicket = { site_id: string; email: string; exp: number; lan?: string };

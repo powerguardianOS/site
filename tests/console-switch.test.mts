@@ -63,7 +63,9 @@ const before = mints.length;
 let o = await open(ticketURL, mallory);
 check('another account\'s session → refused, nothing minted, no redirect to HP', o.status === 403 && mints.length === before && !o.headers.get('location'));
 o = await open(ticketURL);
-check('no cloud session → sign in first, the ticket remembered in a short cookie', o.status === 303 && o.headers.get('location') === '/login?next=console' && /pg_open_next=[0-9a-f]{48}/.test(o.headers.get('set-cookie') ?? '') && /HttpOnly/.test(o.headers.get('set-cookie') ?? ''));
+check('no cloud session → a small page that reads the page fragment (RELOGIN-KEEP), the ticket remembered in a short cookie', o.status === 200 && !o.headers.get('location') && /pg_open_next=[0-9a-f]{48}/.test(o.headers.get('set-cookie') ?? '') && /HttpOnly/.test(o.headers.get('set-cookie') ?? ''));
+o = await open(ticketURL + '&p=');
+check('…then sign in first, the ticket remembered in a short cookie', o.status === 303 && o.headers.get('location') === '/login?next=console' && /pg_open_next=[0-9a-f]{48}/.test(o.headers.get('set-cookie') ?? '') && /HttpOnly/.test(o.headers.get('set-cookie') ?? ''));
 const vr = await verify(new NextRequest('https://powerguardian.cloud/api/auth/verify', {
   method: 'POST', body: new URLSearchParams({ token: await createMagicToken('acme@test') }).toString(),
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://powerguardian.cloud', cookie: 'pg_open_next=' + new URL(ticketURL).searchParams.get('t') },
