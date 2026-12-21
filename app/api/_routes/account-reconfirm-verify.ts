@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 import { ownerGuard, verifyMailedCode } from '@/app/lib/owner';
 import { clientIp } from '@/app/lib/ratelimit';
 

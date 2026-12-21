@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 import { ownerGuard, sendReconfirmCode } from '@/app/lib/owner';
 import { rateLimited } from '@/app/lib/ratelimit';
 

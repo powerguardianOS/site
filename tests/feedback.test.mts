@@ -6,7 +6,7 @@ import { kv, get, put, seed, lic, check, done } from './harness.mts';
 import { createSession } from '../app/lib/session.ts';
 
 const ctl = await import('../app/api/cloud/feedback/route.ts');
-const acct = await import('../app/api/account/feedback/route.ts');
+const acct = await import('../app/api/_routes/account-feedback.ts');
 const { POST: adminPost } = await import('../app/api/admin/feedback/route.ts');
 const { adminRows, listAll, rootOf, parseFeedback } = await import('../app/lib/feedback.ts');
 const { listAudit } = await import('../app/lib/audit.ts');

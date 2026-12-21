@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // CLOUD-UPD V1: channel and auto-update of one site, from PG Cloud. JSON + same origin + signed in (ownerGuard), then
 // siteAccess: owner/admin only (viewer 403, anyone else 404), then a passed step-up (it is not used up here; starting an
 // update uses it up). The controller applies it with its next heartbeat (signed command, app/lib/updates.ts).

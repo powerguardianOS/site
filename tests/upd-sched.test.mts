@@ -12,8 +12,8 @@ const { parseSoftware, buildCommand, signCommand, requestDone, UPD_PREFIX } = aw
 const { rowFor, settingsOf, planView, windowText, daysOf, daysString, siteTime, siteInput, fromSiteInput, plansUpdates } = await import('../app/lib/updates-view.ts');
 const { parseSchedule } = await import('../app/lib/updates-api.ts');
 const { POST: heartbeat } = await import('../app/api/cloud/heartbeat/route.ts');
-const { POST: schedulePost } = await import('../app/api/account/updates/schedule/route.ts');
-const { POST: installPost } = await import('../app/api/account/updates/install/route.ts');
+const { POST: schedulePost } = await import('../app/api/_routes/account-updates-schedule.ts');
+const { POST: installPost } = await import('../app/api/_routes/account-updates-install.ts');
 const { inviteShare, acceptShare } = await import('../app/lib/shares.ts');
 const { listAudit } = await import('../app/lib/audit.ts');
 

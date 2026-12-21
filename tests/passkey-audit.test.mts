@@ -24,12 +24,12 @@ import { GET as statusGet } from '../app/api/auth/status/route.ts';
 import { GET as linkGet } from '../app/api/auth/verify/route.ts';
 import { POST as confirmLink } from '../app/api/auth/verify/route.ts';
 import { POST as loginStep } from '../app/login/mfa/route.ts';
-import { POST as reconfirmVerify } from '../app/api/account/reconfirm/verify/route.ts';
-import { POST as pkOptions } from '../app/api/auth/passkey/options/route.ts';
-import { POST as pkVerify } from '../app/api/auth/passkey/verify/route.ts';
-import { POST as acctPost } from '../app/api/account/passkeys/route.ts';
-import { POST as mfaPost } from '../app/api/account/mfa/route.ts';
-import { POST as stepPost } from '../app/api/account/step-up/route.ts';
+import { POST as reconfirmVerify } from '../app/api/_routes/account-reconfirm-verify.ts';
+import { POST as pkOptions } from '../app/api/_routes/passkey-options.ts';
+import { POST as pkVerify } from '../app/api/_routes/passkey-verify.ts';
+import { POST as acctPost } from '../app/api/_routes/account-passkeys.ts';
+import { POST as mfaPost } from '../app/api/_routes/account-mfa.ts';
+import { POST as stepPost } from '../app/api/_routes/account-step-up.ts';
 
 process.env.BREVO_API_KEY = 'x';
 const SITE = 'https://powerguardian.cloud';

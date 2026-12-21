@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // CLOUD-UPD V1: start updates from PG Cloud — one site, or a whole "Update all". JSON + same origin + signed in
 // (ownerGuard), then siteAccess for EVERY site in the list (a stranger's anywhere → 404, a viewer's → 403, nothing
 // started), then a passed step-up, taken atomically by this call: one confirmation covers the whole list. Each site gets the

@@ -9,9 +9,9 @@ import { createSession } from '../app/lib/session.ts';
 const { parseSoftware, requestDone, requestExpired, cmpVersion, UPD_PREFIX, UPD_TTL_S, UPD_CMD_LIFE_S } = await import('../app/lib/updates.ts');
 const { rowFor, counts, updatable, settingsOf } = await import('../app/lib/updates-view.ts');
 const { POST: heartbeat } = await import('../app/api/cloud/heartbeat/route.ts');
-const { GET: listGet } = await import('../app/api/account/updates/route.ts');
-const { POST: settingsPost } = await import('../app/api/account/updates/settings/route.ts');
-const { POST: installPost } = await import('../app/api/account/updates/install/route.ts');
+const { GET: listGet } = await import('../app/api/_routes/account-updates.ts');
+const { POST: settingsPost } = await import('../app/api/_routes/account-updates-settings.ts');
+const { POST: installPost } = await import('../app/api/_routes/account-updates-install.ts');
 const { inviteShare, acceptShare } = await import('../app/lib/shares.ts');
 const { listAudit } = await import('../app/lib/audit.ts');
 

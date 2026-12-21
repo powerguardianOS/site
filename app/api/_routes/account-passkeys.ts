@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // PASSKEYS-1: passkeys on the account page (signed-in owner only, JSON + same origin via ownerGuard).
 //   GET                                          → { passkeys: [{ id, name, created_at, last_used_at, synced }], totp }
 //   POST { action: 'options' }                   → { publicKey }   creation options (challenge bound to this session)

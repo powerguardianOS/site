@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // CLOUD-UPD V1: the Updates tab's data (app/lib/updates-api.ts). Signed-in account only (ownerGuard); the account's own
 // sites plus the sites shared with it, each with the person's role. Never another tenant's site, never who asked.
 //   GET → { sites: UpdSite[], now }

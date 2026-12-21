@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // DEL-1 (right to erasure): the owner deletes their own account from the Account tab. Signed-in owner, JSON + same
 // origin (ownerGuard); always the session's own account, never one named in the request.
 //   POST { confirm: '<the account's e-mail>', end_licenses?: ['<license id>', …] }   (the running licenses the page showed)

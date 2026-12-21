@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // PASSKEYS-1: passwordless sign-in, step 1. POST (same origin) → { publicKey } for navigator.credentials.get with no
 // allowCredentials (the browser offers this site's passkeys: the modal button, the account card, or autofill on the
 // e-mail field). The challenge is bound to a random HttpOnly cookie of this browser (2 minutes, single use).

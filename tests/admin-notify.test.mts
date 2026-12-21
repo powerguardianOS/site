@@ -6,7 +6,7 @@ import { kv, mails, seed, lic, check, done } from './harness.mts';
 import { createSession } from '../app/lib/session.ts';
 
 const { POST: signUp } = await import('../app/api/tester/route.ts');
-const acct = await import('../app/api/account/feedback/route.ts');
+const acct = await import('../app/api/_routes/account-feedback.ts');
 const ctl = await import('../app/api/cloud/feedback/route.ts');
 const { ADMIN_MAILS_PER_HOUR } = await import('../app/lib/admin-notify.ts');
 

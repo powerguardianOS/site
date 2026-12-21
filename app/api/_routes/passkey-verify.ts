@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // PASSKEYS-1: passwordless sign-in, step 2. POST { credential } (same origin, JSON, from the browser that got the
 // challenge). A verified passkey (user verification required) is both factors: the session gets mfa:true and the
 // browser goes on like after the e-mail link (a controller's sign-in, a site switch, or the account).

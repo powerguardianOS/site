@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // CLOUD-MFA: the "Two-step sign-in" card on the account page.
 //   GET                                   → { enabled, since, recovery_left, required }
 //   POST { action: 'start' }              → { key, otpauth, qr_svg }  (new secret, kept 10 minutes for this account)

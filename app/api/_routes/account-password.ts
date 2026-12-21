@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // CLOUD-AUTH: the optional password, on the account page ("Password" line). Signed-in owner, JSON + same origin
 // (ownerGuard); always the session's own account.
 //   GET                                    → { set, set_at }

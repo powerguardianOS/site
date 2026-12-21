@@ -16,7 +16,7 @@ const kvFetch = (globalThis as any).fetch;
 
 const S = await import('../app/lib/session.ts');
 const { parseUserAgent, maskIp, clientInfo, placeLabel } = await import('../app/lib/client-info.ts');
-const { GET, POST } = await import('../app/api/account/security/route.ts');
+const { GET, POST } = await import('../app/api/_routes/account-security.ts');
 const { POST: relaySession } = await import('../app/api/account/relay-session/route.ts');
 const logoutMod: Record<string, unknown> = await import('../app/api/auth/logout/route.ts');
 const logoutPost = logoutMod.POST as (r: NextRequest) => Promise<Response>;

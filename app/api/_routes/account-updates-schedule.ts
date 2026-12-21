@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // UPD-SCHED S3: the update window and the planned update of a site, from PG Cloud. JSON + same origin + signed in
 // (ownerGuard), then siteAccess for every site (a stranger's anywhere → 404, nothing changed), then owner only (an admin
 // or viewer of a shared site 403), then a passed step-up (not used up, as for the channel). The controller applies it

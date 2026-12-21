@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // SESSIONS-1: "Sign-in & security" on the account page.
 //   GET                                  → { sessions: SessionRow[], activity: ActivityRow[] }  (this account only)
 //   POST { action: 'revoke', ref }       → { ok }   signs out one other session of this account

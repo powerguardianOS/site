@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 import { ownerGuard } from '@/app/lib/owner';
 import { listOwn, submitFeedback } from '@/app/lib/feedback';
 

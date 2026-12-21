@@ -1,5 +1,3 @@
-export const runtime = 'edge';
-
 // B2 (review): the fresh confirmation before adding a second step (app/lib/step-up.ts). Signed-in owner, JSON + same
 // origin (ownerGuard); always the session's own account.
 //   POST { action: 'start' }                  → { need: 'second', passkey, totp } | { need: 'email', to }  (mails a code)

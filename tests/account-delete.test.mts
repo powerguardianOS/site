@@ -6,8 +6,8 @@
 import { kv, seed, lic, check, done, mails, put, DAY } from './harness.mts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { POST as delPost } from '../app/api/account/delete/route.ts';
-import { POST as stepUpPost } from '../app/api/account/step-up/route.ts';
+import { POST as delPost } from '../app/api/_routes/account-delete.ts';
+import { POST as stepUpPost } from '../app/api/_routes/account-step-up.ts';
 import { createSession, getSessionInfo } from '../app/lib/session.ts';
 import { setPassword, getPassword } from '../app/lib/password.ts';
 import { enableMfa, newSecret, totpAt, stepOf } from '../app/lib/mfa.ts';

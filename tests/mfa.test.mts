@@ -6,8 +6,8 @@ import { createAccount } from '../app/lib/accounts.ts'; // a sign-in only ever e
 import { createMagicToken } from '../app/lib/magic-link.ts';
 import { POST as confirmLink } from '../app/api/auth/verify/route.ts';
 import { GET as stepGet, POST as stepPost } from '../app/login/mfa/route.ts';
-import { GET as mfaGet, POST as mfaPost } from '../app/api/account/mfa/route.ts';
-import { POST as stepUpPost } from '../app/api/account/step-up/route.ts';
+import { GET as mfaGet, POST as mfaPost } from '../app/api/_routes/account-mfa.ts';
+import { POST as stepUpPost } from '../app/api/_routes/account-step-up.ts';
 import { POST as ssoPost } from '../app/sso/authorize/route.ts';
 import { getSessionInfo, createSession } from '../app/lib/session.ts';
 import { totpAt, stepOf, matchTotp, base32, unbase32, sealSecret, openSecret, newRecoveryCodes, getMfa, enableMfa, newSecret, SSO } from './mfa-helpers.mts';
