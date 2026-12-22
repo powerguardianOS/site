@@ -50,7 +50,7 @@ export default function RoadmapPage() {
         <RoadmapCard
           title="Enterprise"
           when="Later"
-          accent="#64748b"
+          accent="#9ba8c2"
           items={[
             "White-label branding for MSPs and resellers",
             "SNMP trap receiver for passive event ingestion",
@@ -62,7 +62,7 @@ export default function RoadmapPage() {
         />
       </section>
 
-      <section className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-6 space-y-3">
+      <section className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-6 space-y-3">
         <h2 className="pg-display text-2xl md:text-3xl text-white">
           Shaped by real infrastructure
         </h2>
@@ -89,7 +89,7 @@ function RoadmapCard(props: {
   items: string[];
 }) {
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-5 space-y-3">
+    <div className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-5 space-y-3">
       <div
         className="text-xs font-semibold uppercase tracking-[0.18em]"
         style={{ color: props.accent }}

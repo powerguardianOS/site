@@ -61,7 +61,7 @@ function useGuarded() {
 function Chip({ active, onClick, children, id }: { active: boolean; onClick: () => void; children: ReactNode; id?: string }) {
   return (
     <button type="button" id={id} onClick={onClick} aria-pressed={active}
-      className={`min-h-[36px] rounded-full border border-white/15 px-3 text-xs transition-colors ${active ? 'bg-white/10 text-white' : 'text-white/55 hover:text-white/80'}`}>
+      className={`min-h-[36px] rounded-full border border-white/15 px-3 text-xs transition-colors ${active ? 'bg-white/10 text-white' : 'text-white/65 hover:text-white/80'}`}>
       {children}
     </button>
   );
@@ -69,7 +69,7 @@ function Chip({ active, onClick, children, id }: { active: boolean; onClick: () 
 function ChipSelect<T extends string>({ label, value, options, onChange, id }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; id: string }) {
   const active = value !== options[0][0];
   return (
-    <label className={`relative inline-flex min-h-[36px] items-center rounded-full border border-white/15 px-3 text-xs ${active ? 'bg-white/10 text-white' : 'text-white/55'}`}>
+    <label className={`relative inline-flex min-h-[36px] items-center rounded-full border border-white/15 px-3 text-xs ${active ? 'bg-white/10 text-white' : 'text-white/65'}`}>
       <span>{label}: {options.find((o) => o[0] === value)?.[1]}</span>
       <select id={id} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} className="absolute inset-0 cursor-pointer opacity-0">
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -82,7 +82,7 @@ function Dot({ online }: { online: boolean }) {
   return <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${DOT[online ? 'on' : 'off']}`} />;
 }
 
-const stateTone = (r: Row) => (r.failed ? 'text-red-400' : r.kind === 'job' ? 'text-amber-300' : 'text-white/45');
+const stateTone = (r: Row) => (r.failed ? 'text-red-400' : r.kind === 'job' ? 'text-amber-300' : 'text-white/60');
 
 export default function UpdatesView({ initial, now: now0, passkey }: { initial: UpdSite[]; now: number; passkey: boolean }) {
   const [sites, setSites] = useState(initial);
@@ -197,9 +197,9 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
 
   function ConfirmBox({ p }: { p: Extract<Panel, { kind: 'confirm' }> }) {
     return (
-      <div className="upd-confirm space-y-2.5 rounded-xl border border-white/10 bg-black/30 p-3.5">
+      <div className="upd-confirm space-y-2.5 rounded-xl border border-white/10 bg-black/20 p-3.5">
         <p className="font-semibold text-white">{p.title}</p>
-        <p className="text-[13px] text-white/55">{p.text}</p>
+        <p className="text-[13px] text-white/65">{p.text}</p>
         {guarded.stepping ? guarded.view(close) : (
           <div className="flex flex-wrap gap-2">
             <button type="button" className={`${ghostBtn} upd-cancel`} onClick={close} disabled={working}>Cancel</button>
@@ -214,7 +214,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     const set = settingsOf(s);
     const offered = s.software?.channels ?? [];
     return (
-      <div className="upd-settings space-y-2.5 rounded-xl border border-white/10 bg-black/30 p-3.5">
+      <div className="upd-settings space-y-2.5 rounded-xl border border-white/10 bg-black/20 p-3.5">
         <p className="font-semibold text-white">{s.name} · release channel</p>
         <fieldset className="space-y-2" disabled={working || guarded.stepping}>
           <legend className="sr-only">Release channel</legend>
@@ -222,11 +222,11 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
             <label key={ch} className={`flex items-start gap-2.5 ${offered.includes(ch) ? 'cursor-pointer' : 'opacity-40'}`}>
               <input type="radio" name={`ch-${k}`} value={ch} checked={set.channel === ch} disabled={!offered.includes(ch)}
                 onChange={() => saveSettings(s, k, { channel: ch })} className="mt-1 accent-[#00C66F]" />
-              <span><b className="font-semibold text-white">{CHANNEL_LABEL[ch]}</b> <span className="text-xs text-white/50">· {CHANNEL_HINT[ch]}</span></span>
+              <span><b className="font-semibold text-white">{CHANNEL_LABEL[ch]}</b> <span className="text-xs text-white/65">· {CHANNEL_HINT[ch]}</span></span>
             </label>
           ))}
-          <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-white/[0.06] pt-2.5">
-            <span>Update automatically<br /><span className="text-xs text-white/50">In the controller&apos;s maintenance window</span></span>
+          <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-white/10 pt-2.5">
+            <span>Update automatically<br /><span className="text-xs text-white/65">In the controller&apos;s maintenance window</span></span>
             <input type="checkbox" role="switch" className="upd-auto h-5 w-9 accent-[#00C66F]" checked={set.auto}
               onChange={(e) => saveSettings(s, k, { auto_update: e.target.checked })} />
           </label>
@@ -243,23 +243,23 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     const sw = s.software;
     if (!plansUpdates(sw) || !sw?.window) return null;
     const tz = sw.window.tz || 'UTC';
-    if (!canPlan(s)) return <p className="upd-window border-t border-white/[0.06] pt-2.5 text-[13px] text-white/50">Update window <b className="font-medium text-white">{windowText(sw)}</b> · {tz} · only the owner changes it</p>;
+    if (!canPlan(s)) return <p className="upd-window border-t border-white/10 pt-2.5 text-[13px] text-white/65">Update window <b className="font-medium text-white">{windowText(sw)}</b> · {tz} · only the owner changes it</p>;
     const w = win?.site === s.id ? win : null;
     if (!w) return null;
     const set = (p: Partial<WinDraft>) => setWin({ ...w, ...p });
     const valid = w.days.length > 0 && !!w.start && !!w.end && w.start !== w.end;
     const others = plannable.filter((x) => x.id !== s.id);
     return (
-      <fieldset className="upd-window space-y-2 border-t border-white/[0.06] pt-2.5" disabled={working || guarded.stepping}>
-        <legend className="text-white">Update window <span className="text-xs text-white/50">· site time ({tz}) · planned updates install inside it</span></legend>
+      <fieldset className="upd-window space-y-2 border-t border-white/10 pt-2.5" disabled={working || guarded.stepping}>
+        <legend className="text-white">Update window <span className="text-xs text-white/65">· site time ({tz}) · planned updates install inside it</span></legend>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
           {DAYS.map((d) => (
             <Chip key={d} active={w.days.includes(d)} onClick={() => set({ days: w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d] })}>{DAY_LABEL[d]}</Chip>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-white/70">
-          <label className="flex items-center gap-1.5">From <input type="time" className="upd-win-start rounded-md border border-white/15 bg-black/30 px-2 py-1 text-white" value={w.start} onChange={(e) => set({ start: e.target.value })} /></label>
-          <label className="flex items-center gap-1.5">to <input type="time" className="upd-win-end rounded-md border border-white/15 bg-black/30 px-2 py-1 text-white" value={w.end} onChange={(e) => set({ end: e.target.value })} /></label>
+          <label className="flex items-center gap-1.5">From <input type="time" className="upd-win-start rounded-md border border-white/15 bg-black/20 px-2 py-1 text-white" value={w.start} onChange={(e) => set({ start: e.target.value })} /></label>
+          <label className="flex items-center gap-1.5">to <input type="time" className="upd-win-end rounded-md border border-white/15 bg-black/20 px-2 py-1 text-white" value={w.end} onChange={(e) => set({ end: e.target.value })} /></label>
         </div>
         {!valid && <p className="text-xs text-amber-300">Pick at least one day, and a start and an end time that differ.</p>}
         <div className="flex flex-wrap gap-2">
@@ -286,7 +286,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     return (
       <div className="upd-plan space-y-1.5">
         <span className={`upd-plan-line block text-xs ${v.tone === 'held' ? 'text-amber-300' : 'text-white/70'}`}>{v.text}</span>
-        {v.note && <span className="upd-plan-note block text-xs text-white/45">{v.note}</span>}
+        {v.note && <span className="upd-plan-note block text-xs text-white/60">{v.note}</span>}
         {v.sending && <span className="upd-plan-sending block text-xs text-amber-300">{v.sending}</span>}
         {v.refused && <span className="upd-plan-refused block text-xs text-red-400">{v.refused}</span>}
         {(v.canMove || v.canSkip || r.canUpdate) && !open && (
@@ -297,12 +297,12 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
           </div>
         )}
         {open === 'move' && (
-          <div className="upd-move-box space-y-2 rounded-xl border border-white/10 bg-black/30 p-3.5">
-            <label className="block text-[13px] text-white/70">Install {p.version} at <span className="text-xs text-white/45">(site time, {tz || 'UTC'})</span>
-              <input type="datetime-local" className="upd-move-at mt-1 block rounded-md border border-white/15 bg-black/30 px-2 py-1 text-white" value={moveTo}
+          <div className="upd-move-box space-y-2 rounded-xl border border-white/10 bg-black/20 p-3.5">
+            <label className="block text-[13px] text-white/70">Install {p.version} at <span className="text-xs text-white/60">(site time, {tz || 'UTC'})</span>
+              <input type="datetime-local" className="upd-move-at mt-1 block rounded-md border border-white/15 bg-black/20 px-2 py-1 text-white" value={moveTo}
                 min={siteInput(minAt, tz)} max={siteInput(p.max, tz)} onChange={(e) => setMoveTo(e.target.value)} disabled={working || guarded.stepping} />
             </label>
-            <p className="text-xs text-white/45">Latest: {siteInput(p.max, tz).replace('T', ' ')}{p.security ? ' · a security fix moves by up to 72 hours' : ' · up to 30 days after it was first planned'}</p>
+            <p className="text-xs text-white/60">Latest: {siteInput(p.max, tz).replace('T', ' ')}{p.security ? ' · a security fix moves by up to 72 hours' : ' · up to 30 days after it was first planned'}</p>
             {guarded.stepping ? guarded.view(close) : (
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={`${ghostBtn} upd-cancel`} onClick={close} disabled={working}>Close</button>
@@ -314,7 +314,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
           </div>
         )}
         {open === 'skip' && (
-          <div className="upd-skip-box space-y-2 rounded-xl border border-white/10 bg-black/30 p-3.5">
+          <div className="upd-skip-box space-y-2 rounded-xl border border-white/10 bg-black/20 p-3.5">
             <p className="text-[13px] text-white/70">Skip {p.version}? It will not install by itself; the next version is planned again. You can still install it by hand.</p>
             {guarded.stepping ? guarded.view(close) : (
               <div className="flex flex-wrap gap-2">
@@ -332,10 +332,10 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     if (!s.software) return null;
     const set = settingsOf(s);
     const wt = windowText(s.software);
-    const text = <>Channel <b className="font-medium text-white">{set.channel ? CHANNEL_LABEL[set.channel] : '—'}</b> · Auto <b className="font-medium text-white">{set.auto ? 'On' : 'Off'}</b>{wt && <> · Window <b className="upd-window-text font-medium text-white">{wt}</b></>}{set.sending && <span className="text-white/40"> · sending</span>}</>;
-    if (!canManage(s) || !s.online || !s.software.cloud_allowed) return <span className="upd-chan text-[13px] text-white/50">{text}</span>;
+    const text = <>Channel <b className="font-medium text-white">{set.channel ? CHANNEL_LABEL[set.channel] : '—'}</b> · Auto <b className="font-medium text-white">{set.auto ? 'On' : 'Off'}</b>{wt && <> · Window <b className="upd-window-text font-medium text-white">{wt}</b></>}{set.sending && <span className="text-white/60"> · sending</span>}</>;
+    if (!canManage(s) || !s.online || !s.software.cloud_allowed) return <span className="upd-chan text-[13px] text-white/65">{text}</span>;
     return (
-      <button type="button" className="upd-chan min-h-[36px] text-left text-[13px] text-white/50 hover:text-white/80"
+      <button type="button" className="upd-chan min-h-[36px] text-left text-[13px] text-white/65 hover:text-white/80"
         aria-expanded={panel?.kind === 'settings' && panel.key === k}
         onClick={() => {
           guarded.clear(); setMsg(null);
@@ -351,7 +351,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
   function Action({ s, r, onUpdate, label }: { s: UpdSite; r: Row; onUpdate: () => void; label: string }) {
     if (r.canUpdate) return <button type="button" className={`${primary} upd-btn`} onClick={onUpdate}>{label}</button>;
     if (r.kind === 'current') return <span className="upd-ok whitespace-nowrap rounded-full bg-[#00C66F]/10 px-2.5 py-1 text-xs text-[#00C66F]">Up to date</span>;
-    if (r.kind === 'available' && !canManage(s)) return <span className="upd-view whitespace-nowrap text-xs text-white/40">View only</span>;
+    if (r.kind === 'available' && !canManage(s)) return <span className="upd-view whitespace-nowrap text-xs text-white/60">View only</span>;
     return null;
   }
 
@@ -364,16 +364,16 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
         : 'The controller software restarts for about a minute. Guarding continues: the UPS keeps reporting and the shutdown rules stay active.');
     const greyed = !s.online || r.kind === 'old' || r.kind === 'off';
     return (
-      <div className={`upd-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-white/[0.06] py-3 last:border-0 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_7.5rem] ${greyed ? 'opacity-60' : ''}`}
+      <div className={`upd-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-white/10 py-3 last:border-0 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(0,1fr)_7.5rem] ${greyed ? 'opacity-60' : ''}`}
         data-site={s.id} data-component={comp} data-kind={r.kind}>
         <div className="min-w-0">
           <span className="flex items-center gap-2"><Dot online={s.online} /><b className="upd-name truncate font-semibold text-white">{s.name}</b></span>
-          {r.version && <span className="upd-ver block text-xs text-white/50">{r.version}</span>}
+          {r.version && <span className="upd-ver block text-xs text-white/65">{r.version}</span>}
           {r.state && <span className={`upd-state block text-xs ${stateTone(r)}`}>{r.state}</span>}
           {PlanBox({ s, comp, k, r, onInstall: confirm })}
         </div>
         <div className="order-3 col-span-2 md:order-none md:col-span-1">{ChannelAuto({ s, k })}</div>
-        <span className="upd-seen hidden text-xs text-white/45 md:block">{lastSeen(s, now)}</span>
+        <span className="upd-seen hidden text-xs text-white/60 md:block">{lastSeen(s, now)}</span>
         <div className="order-2 justify-self-end md:order-none">{Action({ s, r, onUpdate: confirm, label: 'Update' })}</div>
         {(panel?.key === k || msg?.key === k) && (
           <div className="order-4 col-span-2 space-y-2 pt-1 md:col-span-4">
@@ -392,9 +392,9 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     const k = `all:${comp}`;
     return (
       <section className={`${card} upd-card`} data-component={comp} aria-label={COMPONENT_LABEL[comp]}>
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.06] py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 py-3">
           <div className="flex flex-col"><b className="text-white">{COMPONENT_LABEL[comp]}</b>
-            <span className="text-xs text-white/50">{comp === 'controller' ? 'The PowerGuardian app' : 'The whole system · restarts the machine'}</span></div>
+            <span className="text-xs text-white/65">{comp === 'controller' ? 'The PowerGuardian app' : 'The whole system · restarts the machine'}</span></div>
           {comp === 'controller' && all.length > 0 && (
             <button type="button" className={`${ghostBtn} upd-all`} onClick={() => openConfirm(k, all, `Update the controller on ${all.length} ${all.length === 1 ? 'site' : 'sites'}?`,
               'Each controller restarts its software for about a minute. Guarding continues: the UPS keeps reporting and the shutdown rules stay active. One confirmation starts them all.')}>
@@ -403,7 +403,7 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
           )}
         </div>
         {(panel?.key === k || msg?.key === k) && <div className="space-y-2 py-3">{panel?.kind === 'confirm' && panel.key === k && ConfirmBox({ p: panel })}{inlineMsg(k)}</div>}
-        {rows.length === 0 ? <p className="py-4 text-sm text-white/45">Nothing here with these filters.</p> : rows.map((s) => <Fragment key={s.id}>{SoftwareRow({ s, comp })}</Fragment>)}
+        {rows.length === 0 ? <p className="py-4 text-sm text-white/60">Nothing here with these filters.</p> : rows.map((s) => <Fragment key={s.id}>{SoftwareRow({ s, comp })}</Fragment>)}
       </section>
     );
   }
@@ -423,14 +423,14 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
     const greyed = !s.online || rc.kind === 'old' || rc.kind === 'off';
     const shown: Row = comp ? r : rc.kind === 'current' && (ro.kind === 'current' || ro.kind === 'unknown') ? rc : { ...rc, kind: rc.kind === 'current' ? 'job' : rc.kind };
     return (
-      <div className={`upd-dev grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-white/[0.06] py-3 last:border-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_12rem] ${greyed ? 'opacity-60' : ''}`} data-site={s.id}>
+      <div className={`upd-dev grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-white/10 py-3 last:border-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_12rem] ${greyed ? 'opacity-60' : ''}`} data-site={s.id}>
         <div className="min-w-0">
           <span className="flex items-center gap-2"><Dot online={s.online} /><b className="upd-name truncate font-semibold text-white">{s.name}</b></span>
-          <span className="block truncate text-xs text-white/50">Controller{s.model ? ` · ${s.model}` : ''}</span>
-          <span className="block text-xs text-white/50 md:hidden">{ver}</span>
+          <span className="block truncate text-xs text-white/65">Controller{s.model ? ` · ${s.model}` : ''}</span>
+          <span className="block text-xs text-white/65 md:hidden">{ver}</span>
           {state && <span className={`upd-state block text-xs ${tone}`}>{state}</span>}
         </div>
-        <span className="hidden text-white/50 md:block">{s.name}</span>
+        <span className="hidden text-white/65 md:block">{s.name}</span>
         <span className="hidden text-[13px] md:block">{ver || '—'}</span>
         <div className="justify-self-end">{Action({ s, r: shown, onUpdate: confirm, label })}</div>
         {(panel?.key === k || msg?.key === k) && (
@@ -451,14 +451,14 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
         <div className="grid grid-cols-2 rounded-[10px] border border-white/10 bg-zinc-900/60 p-[3px]" role="group" aria-label="View">
           {(['software', 'device'] as const).map((v) => (
             <button key={v} type="button" id={`view-${v}`} aria-pressed={view === v} onClick={() => { setView(v); close(); }}
-              className={`min-h-[40px] rounded-lg px-3.5 text-[13px] ${view === v ? 'bg-white/10 text-white' : 'text-white/55'}`}>
+              className={`min-h-[40px] rounded-lg px-3.5 text-[13px] ${view === v ? 'bg-white/10 text-white' : 'text-white/65'}`}>
               {v === 'software' ? 'By software' : 'By device'}
             </button>
           ))}
         </div>
       </div>
 
-      {sites.length === 0 && <p className="text-sm text-white/50">No controllers yet. Once a controller is linked to your account it shows up here.</p>}
+      {sites.length === 0 && <p className="text-sm text-white/65">No controllers yet. Once a controller is linked to your account it shows up here.</p>}
 
       {view === 'software' && sites.length > 0 && (
         <>
@@ -502,12 +502,12 @@ export default function UpdatesView({ initial, now: now0, passkey }: { initial: 
             <Chip active={devF === 'offline'} onClick={() => setDevF('offline')}>Offline ({c.offline})</Chip>
           </div>
           <section className={`${card} py-1`} aria-label="Devices">
-            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_12rem] gap-3 border-b border-white/[0.06] py-3 text-xs uppercase tracking-[.06em] text-white/40 md:grid">
+            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_12rem] gap-3 border-b border-white/10 py-3 text-xs uppercase tracking-[.06em] text-white/60 md:grid">
               <span>Device</span><span>Site</span><span>Version</span><span />
             </div>
-            {devRows.length === 0 ? <p className="py-4 text-sm text-white/45">Nothing here with this filter.</p> : devRows.map((s) => <Fragment key={s.id}>{DeviceRow({ s })}</Fragment>)}
+            {devRows.length === 0 ? <p className="py-4 text-sm text-white/60">Nothing here with this filter.</p> : devRows.map((s) => <Fragment key={s.id}>{DeviceRow({ s })}</Fragment>)}
           </section>
-          <p className="text-[13px] text-white/50">Connectors appear here with their own site, model and version, once they&apos;re adopted. An offline device stays in the list, greyed out, with &ldquo;Last seen&rdquo; in place of the button.</p>
+          <p className="text-[13px] text-white/65">Connectors appear here with their own site, model and version, once they&apos;re adopted. An offline device stays in the list, greyed out, with &ldquo;Last seen&rdquo; in place of the button.</p>
         </>
       )}
     </div>

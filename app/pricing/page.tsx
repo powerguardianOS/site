@@ -45,7 +45,7 @@ export default function PricingPage() {
 
       {/* Header */}
       <div className="space-y-5 md:space-y-6">
-        <div className="text-[11px] uppercase tracking-[0.2em] text-[#00C66F]/60 font-mono">Pricing</div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#00C66F]/90 font-mono">Pricing</div>
         <h1 className="pg-display text-4xl md:text-6xl text-white">
           Simple. <em className="text-zinc-400">No per-device fees.</em>
         </h1>
@@ -62,8 +62,8 @@ export default function PricingPage() {
             <div key={plan.id} data-plan={plan.id}
               className={`relative rounded-2xl border p-6 md:p-7 flex flex-col gap-5 overflow-hidden ${
                 plan.highlight
-                  ? "border-[#00C66F]/25 bg-gradient-to-b from-[#00C66F]/[0.05] to-[#0b1120] shadow-[0_20px_60px_-25px_rgba(0,198,111,0.4)]"
-                  : "border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent"
+                  ? "border-[#00C66F]/25 bg-gradient-to-b from-[#00C66F]/[0.05] to-zinc-950 shadow-[0_20px_60px_-25px_rgba(0,198,111,0.4)]"
+                  : "border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent"
               }`}>
               {plan.highlight && <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#00C66F]/50 to-transparent" />}
 
@@ -85,7 +85,7 @@ export default function PricingPage() {
                 <p className="text-xs text-zinc-500 mt-2">Billed once a year.</p>
               </div>
 
-              <ul className="space-y-2.5 flex-1 border-t border-white/[0.06] pt-5 text-sm text-zinc-300">
+              <ul className="space-y-2.5 flex-1 border-t border-white/10 pt-5 text-sm text-zinc-300">
                 {plan.points.map((t) => <li key={t} className="flex gap-2.5"><Check />{t}</li>)}
               </ul>
 
@@ -108,7 +108,7 @@ export default function PricingPage() {
             <div className="pg-display text-3xl md:text-4xl text-zinc-300 leading-none">Let&apos;s talk</div>
             <p className="text-xs text-zinc-500 mt-2">Price per number of sites.</p>
           </div>
-          <ul className="space-y-2.5 flex-1 border-t border-white/[0.06] pt-5 text-sm text-zinc-300">
+          <ul className="space-y-2.5 flex-1 border-t border-white/10 pt-5 text-sm text-zinc-300">
             {BUSINESS.map((t) => <li key={t} className="flex gap-2.5"><Check />{t}</li>)}
           </ul>
           <a href={CONTACT} className="w-full text-center py-2.5 px-4 rounded-lg border border-[#00C66F]/40 text-[#00C66F] text-sm font-medium hover:bg-[#00C66F]/10 transition-colors">
@@ -124,9 +124,9 @@ export default function PricingPage() {
       <TesterCta />
 
       {/* Add-on */}
-      <div data-plan="addon_connector" className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div data-plan="addon_connector" className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-[11px] uppercase tracking-[0.18em] text-[#00C66F]/60 font-mono">Add-on</div>
+          <div className="text-[11px] uppercase tracking-[0.18em] text-[#00C66F]/90 font-mono">Add-on</div>
           <h3 className="text-white font-medium">{PRICING.addon_connector.name}</h3>
           <p className="text-sm text-zinc-400">One more connector for a Home or Pro site.</p>
         </div>
@@ -144,7 +144,7 @@ export default function PricingPage() {
           ["No lock-in", "Protection keeps working if you stop"],
           ["No per-UPS fees", "Flat price per plan"],
         ].map(([title, sub]) => (
-          <div key={title} className="rounded-xl border border-white/[0.07] bg-gradient-to-b from-white/[0.02] to-transparent p-4 space-y-1">
+          <div key={title} className="rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-4 space-y-1">
             <div className="text-zinc-300 font-medium text-sm flex items-center gap-2"><span className="text-[#00C66F]">✓</span> {title}</div>
             <div>{sub}</div>
           </div>

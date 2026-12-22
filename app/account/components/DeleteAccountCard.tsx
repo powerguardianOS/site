@@ -49,7 +49,7 @@ export default function DeleteAccountCard({ email, licenses: initial }: { email:
 
   return (
     <section id="delete-account" className="text-sm">
-      <p className="text-white/50">
+      <p className="text-white/65">
         Delete account{' · '}
         <button id="delete-account-open" aria-expanded={open} onClick={() => { setOpen(!open); reset(); }}
           className="inline-flex min-h-[44px] items-center text-red-300 hover:underline sm:min-h-0">

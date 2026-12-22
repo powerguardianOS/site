@@ -122,15 +122,15 @@ export default function SiteControls({ site, title, left, details, hint }: { sit
         <div>{left}</div>
         <button data-action="more" aria-expanded={more} aria-label={`More for ${title}`}
           onClick={() => { setMore(!more); setEditing(false); setOpen(false); }}
-          className={`pointer-events-auto -mr-2 -mb-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-lg leading-none transition-colors hover:bg-white/10 ${more ? 'bg-white/10 text-white' : 'text-white/50'}`}>
+          className={`pointer-events-auto -mr-2 -mb-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-lg leading-none transition-colors hover:bg-white/10 ${more ? 'bg-white/10 text-white' : 'text-white/65'}`}>
           ⋯
         </button>
       </div>
 
       {more && (
         <div className="site-more pointer-events-auto space-y-3 border-t border-white/10 pt-3 text-xs">
-          <p className="text-white/45">{details}</p>
-          {hint && <p className="text-white/45">{hint}</p>}
+          <p className="text-white/60">{details}</p>
+          {hint && <p className="text-white/60">{hint}</p>}
           <div className="grid grid-cols-2 gap-2">
             <button className={ghostBtn} aria-expanded={editing} aria-label="Rename site" data-action="rename"
               onClick={() => { setEditing(!editing); setOpen(false); setName(site.name ?? ''); }}>Rename</button>
@@ -155,10 +155,10 @@ export default function SiteControls({ site, title, left, details, hint }: { sit
 
           {site.controllerShort && open && (
             <div className="space-y-3 text-white/70">
-              <div className="text-white/45">Controller <span className="font-mono text-white/70 break-all">{site.hostname || 'unnamed'} · {site.controllerShort}…</span></div>
+              <div className="text-white/60">Controller <span className="font-mono text-white/70 break-all">{site.hostname || 'unnamed'} · {site.controllerShort}…</span></div>
               <div className="space-y-1.5">
                 <button className={`${btn} !border-red-400/40 !text-red-200`} disabled={busy} onClick={() => act('release')}>Release this site…</button>
-                <p className="text-white/45">Frees the site for another controller. The current controller stops at its next contact with the cloud.</p>
+                <p className="text-white/60">Frees the site for another controller. The current controller stops at its next contact with the cloud.</p>
               </div>
               {site.offlineAllowed ? (
                 <div className="space-y-2">
@@ -168,9 +168,9 @@ export default function SiteControls({ site, title, left, details, hint }: { sit
                   <button className={btn} disabled={busy || cid.length < 32} onClick={() => act('offline_lease', cid)}>Generate</button>
                   {lease && (
                     <div className="space-y-1">
-                      <textarea readOnly rows={3} value={lease} className="w-full rounded-lg border border-white/15 bg-black/30 p-2 font-mono text-[11px] text-white/80" />
+                      <textarea readOnly rows={3} value={lease} className="w-full rounded-lg border border-white/15 bg-black/20 p-2 font-mono text-[11px] text-white/80" />
                       <a className="text-[#00C66F] underline" href={`data:text/plain;charset=utf-8,${encodeURIComponent(lease)}`} download="powerguardian-offline.lease">Download the file</a>
-                      <span className="text-white/50"> · load it on the controller under Settings → License</span>
+                      <span className="text-white/65"> · load it on the controller under Settings → License</span>
                     </div>
                   )}
                 </div>

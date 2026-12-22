@@ -30,7 +30,7 @@ export default function FaqPage() {
         </div>
       ))}
 
-      <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <p className="pg-display text-xl text-white">Still have questions?</p>
           <p className="text-sm text-zinc-400 mt-1">Check the docs or send us an email.</p>

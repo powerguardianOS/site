@@ -48,7 +48,7 @@ try {
   const ctx = await browser.newContext({ ...devices['iPhone 15'], userAgent: IPHONE_UA, ignoreHTTPSErrors: true, timezoneId: 'Europe/Amsterdam' });
   const req = ctx.request;
   const mf = await (await req.get(BASE + '/manifest.webmanifest')).json().catch(() => ({}));
-  check('manifest: name PowerGuardian, start /account, scope /, standalone, site colours', mf.name === 'PowerGuardian' && mf.start_url === '/account' && mf.scope === '/' && mf.display === 'standalone' && mf.background_color === '#060a14' && mf.theme_color === '#060a14', JSON.stringify(mf));
+  check('manifest: name PowerGuardian, start /account, scope /, standalone, site colours', mf.name === 'PowerGuardian' && mf.start_url === '/account' && mf.scope === '/' && mf.display === 'standalone' && mf.background_color === '#182135' && mf.theme_color === '#182135', JSON.stringify(mf));
   check('manifest: 192/512 icons and a maskable one', (mf.icons ?? []).some((i) => i.sizes === '192x192') && (mf.icons ?? []).some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
   for (const i of mf.icons ?? []) check(`icon ${i.src} is served as PNG`, (await req.get(BASE + i.src)).headers()['content-type'] === 'image/png');
   const page = await ctx.newPage();

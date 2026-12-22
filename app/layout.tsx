@@ -78,7 +78,7 @@ export const metadata: Metadata = {
 // viewport-fit=cover for the installed app (safe-area padding in globals.css); zooming stays possible, inputs use
 // 16 px text so iOS does not zoom in on focus
 export const viewport: Viewport = {
-  themeColor: "#060a14",
+  themeColor: "#182135",
   viewportFit: "cover",
 };
 
@@ -97,12 +97,12 @@ function NavLink({ href, label }: { href: string; label: string }) {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth" className={`${ibmPlexSans.variable} ${fraunces.variable}`}>
-      <body className="bg-[#060a14] text-[#f0f4ff] antialiased">
+      <body className="bg-pg-bg text-[#f0f4ff] antialiased">
         <MobileNav />
 
         <div className="min-h-screen flex flex-col">
           {/* DESKTOP HEADER */}
-          <header className="hidden lg:block sticky top-0 z-50 border-b border-white/[0.06] bg-[#060a14]/85 backdrop-blur-xl shadow-[0_1px_0_0_rgba(0,198,111,0.08)]">
+          <header className="hidden lg:block sticky top-0 z-50 border-b border-white/10 bg-pg-bg/85 backdrop-blur-xl shadow-[0_1px_0_0_rgba(0,198,111,0.08)]">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 py-3 lg:px-6">
               {/* Brand */}
               <Link href="/" className="flex items-center gap-3">
@@ -111,7 +111,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 </div>
                 <div className="flex flex-col leading-tight">
                   <span className="text-sm font-semibold tracking-tight text-white">PowerGuardian</span>
-                  <span className="hidden lg:block text-[10px] uppercase tracking-[0.22em] text-[#00C66F]/55">
+                  <span className="hidden lg:block text-[10px] uppercase tracking-[0.22em] text-[#00C66F]/90">
                     UPS orchestration
                   </span>
                 </div>
@@ -138,14 +138,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <main className="flex-1">{children}</main>
 
           {/* FOOTER */}
-          <footer className="border-t border-white/[0.05] bg-[#040810]/80">
+          <footer className="border-t border-white/10 bg-pg-raised">
             <div className="mx-auto max-w-6xl px-4 py-4 md:px-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs text-zinc-600">
               <span>© {new Date().getFullYear()} PowerGuardian</span>
               <nav className="flex items-center gap-4">
                 <Link href="/pricing" className="hover:text-zinc-400 transition-colors">Pricing</Link>
                 <Link href="/roadmap" className="hover:text-zinc-400 transition-colors">Roadmap</Link>
               </nav>
-              <span className="text-[11px] text-zinc-700">
+              <span className="text-[11px] text-zinc-600">
                 Self-hosted UPS &amp; power orchestration · no vendor lock-in
               </span>
             </div>

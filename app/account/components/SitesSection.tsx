@@ -10,7 +10,7 @@ import { planBadge } from './ui';
 // ACCOUNT-UI: "My sites" — one calm tile per site, health at a glance, details in the console. PowerGuardian's own
 // look: the shield, Fraunces for names, green = Guarded, and a 24 h battery strip (one cell per hour).
 
-const TONE_TEXT: Record<SiteTone, string> = { ok: 'text-white/50', warn: 'text-amber-300', danger: 'text-red-400', offline: 'text-white/40' };
+const TONE_TEXT: Record<SiteTone, string> = { ok: 'text-white/65', warn: 'text-amber-300', danger: 'text-red-400', offline: 'text-white/60' };
 const TONE_HEX: Record<SiteTone, string> = { ok: '#00C66F', warn: '#fbbf24', danger: '#f87171', offline: '#52525b' };
 
 export const planName = (plan: string) => PLAN_LABEL[plan as SitePlan] ?? plan;
@@ -47,7 +47,7 @@ export function Site({ site, now }: { site: SiteCard; now: number }) {
         <div className={`min-w-0 flex-1 ${clickable ? 'pr-14' : ''}`}>
           <h3 className="site-name pg-display truncate text-xl text-white">{name}</h3>
           <p className={`site-line text-xs ${TONE_TEXT[line.tone]}`}>{line.text}</p>
-          {model && <p className="site-model truncate text-[11px] text-white/30">{model}</p>}
+          {model && <p className="site-model truncate text-[11px] text-white/60">{model}</p>}
         </div>
       </div>
       <div className="relative mt-2 sm:pl-[52px]">
@@ -65,7 +65,7 @@ function AddSite({ href }: { href: string }) {
     <a id="add-site" href={href}
       className="flex min-h-[88px] flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-[14px] border border-dashed border-white/15 p-4 text-center transition-colors hover:border-[#00C66F]/50 hover:bg-[#00C66F]/[0.03]">
       <span className="text-sm font-medium text-white/80">+ Add site</span>
-      <span className="text-xs text-white/40">Link a controller, or get a license</span>
+      <span className="text-xs text-white/60">Link a controller, or get a license</span>
     </a>
   );
 }
@@ -76,8 +76,8 @@ function Legend({ noUps }: { noUps: boolean }) {
     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block h-2.5 w-1.5 rounded-[1px]" style={{ background: color }} />{text}</span>
   );
   return (
-    <p id="power-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/40">
-      <span className="text-white/30">Power, last 24 h:</span>
+    <p id="power-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/60">
+      <span className="text-white/60">Power, last 24 h:</span>
       {item('#00C66F', noUps ? 'On mains / online' : 'On mains')}{item('#fbbf24', 'On battery')}{item('rgba(255,255,255,0.12)', 'No data / offline')}
       {noUps && item(DROP_COLOR, 'Connection drop (no UPS)')}
     </p>
@@ -90,10 +90,10 @@ export function UnusedLicenses({ unused, open }: { unused: UnusedLicense[]; open
   const founderRoot = unused.some((l) => l.founderRoot);
   return (
     <details id="unused-licenses" className="text-sm" open={open}>
-      <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center text-white/50 hover:text-white/80 sm:min-h-0 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center text-white/65 hover:text-white/80 sm:min-h-0 [&::-webkit-details-marker]:hidden">
         <span>{unused.length} {unused.length === 1 ? 'license' : 'licenses'} not in use · <span className="text-[#00C66F]">How to use</span></span>
       </summary>
-      <div className="mt-2 space-y-3 rounded-[14px] border border-white/10 bg-zinc-900/60 p-4 text-xs text-white/50">
+      <div className="mt-2 space-y-3 rounded-[14px] border border-white/10 bg-zinc-900/60 p-4 text-xs text-white/65">
         <p>
           On the controller, open <b className="font-medium text-white/80">Settings → License</b> and link it with this account’s e-mail
           address. It picks a free license by itself and shows up as a site.

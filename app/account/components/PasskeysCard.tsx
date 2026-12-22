@@ -119,7 +119,7 @@ export default function PasskeysCard({ initial, totp, required }: { initial: Pas
   const last = n === 1 && !hasTotp;
   return (
     <section id="passkeys" className="text-sm">
-      <p className="text-white/50">
+      <p className="text-white/65">
         Passkeys:{' '}
         <span id="passkeys-state" className={n ? 'text-green-400' : 'text-white/70'}>{n === 0 ? 'None' : n}</span>
         {' · '}
@@ -135,7 +135,7 @@ export default function PasskeysCard({ initial, totp, required }: { initial: Pas
             <RecoveryCodes codes={codes} onDone={() => setCodes(null)} intro="Your passkey is added and two-step sign-in is on. Save these recovery codes somewhere safe, like a password manager: each one lets you sign in once if you lose your passkey. They are shown only now." />
           ) : (
             <>
-              <p className="text-sm text-white/50">
+              <p className="text-sm text-white/65">
                 {n ? 'Sign in with Face ID, Touch ID, Windows Hello or your phone — no email needed. A passkey also counts as two-step sign-in.'
                   : 'A passkey signs you in with Face ID, Touch ID, Windows Hello or your phone — no email needed.'}
               </p>
@@ -144,14 +144,14 @@ export default function PasskeysCard({ initial, totp, required }: { initial: Pas
               )}
 
               {n > 0 && (
-                <ul id="passkeys-list" className="divide-y divide-white/[0.06] rounded-xl border border-white/10">
+                <ul id="passkeys-list" className="divide-y divide-white/10 rounded-xl border border-white/10">
                   {items.map((p) => (
                     <li key={p.id} className="p-4 space-y-3" data-passkey={p.name}>
                       <div className="flex items-start gap-3">
                         <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/70"><KeyIcon /></span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-white">{p.name}{p.synced && <span className="ml-2 rounded border border-white/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-white/50 align-middle">Synced</span>}</p>
-                          <p className="text-xs text-white/45">Added {fmtDate(p.created_at)} · {ago(p.last_used_at)}</p>
+                          <p className="truncate font-medium text-white">{p.name}{p.synced && <span className="ml-2 rounded border border-white/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-white/65 align-middle">Synced</span>}</p>
+                          <p className="text-xs text-white/60">Added {fmtDate(p.created_at)} · {ago(p.last_used_at)}</p>
                         </div>
                         {removing !== p.id && (
                           <button onClick={() => { setRemoving(p.id); setError(''); setCode(''); }} data-remove={p.id}
@@ -194,7 +194,7 @@ export default function PasskeysCard({ initial, totp, required }: { initial: Pas
                   <KeyIcon />{busy && !removing ? 'Waiting for your passkey…' : n ? 'Add another passkey' : 'Add a passkey'}
                 </button>
               ) : (
-                <p className="text-sm text-white/50">This browser cannot make passkeys. Open your account in Safari, Chrome, Edge or Firefox on a recent device.</p>
+                <p className="text-sm text-white/65">This browser cannot make passkeys. Open your account in Safari, Chrome, Edge or Firefox on a recent device.</p>
               )}
             </>
           )}

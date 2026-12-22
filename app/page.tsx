@@ -47,8 +47,8 @@ export default function HomePage() {
         <div className="relative lg:-mr-8 xl:-mr-16">
           <div className="pointer-events-none absolute -inset-10 -z-10"
             style={{ background: "radial-gradient(closest-side, rgba(0,198,111,0.12), transparent 70%)" }} />
-          <div className="rounded-xl border border-white/[0.08] bg-[#0b0f18] overflow-hidden shadow-[0_40px_100px_-30px_rgba(0,0,0,0.85),0_0_0_1px_rgba(0,198,111,0.05)]">
-            <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-white/[0.06] bg-[#080c14]">
+          <div className="rounded-xl border border-white/[0.12] bg-[#0b0f18] overflow-hidden shadow-[0_40px_100px_-30px_rgba(0,0,0,0.85),0_0_0_1px_rgba(0,198,111,0.05)]">
+            <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-white/10 bg-[#080c14]">
               <span className="w-2.5 h-2.5 rounded-full bg-white/[0.09]" />
               <span className="w-2.5 h-2.5 rounded-full bg-white/[0.09]" />
               <span className="w-2.5 h-2.5 rounded-full bg-white/[0.09]" />
@@ -60,14 +60,14 @@ export default function HomePage() {
       </section>
 
       {/* TRUST BAR */}
-      <div className="border-y border-white/[0.05] py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-700 shrink-0">Works with</span>
+      <div className="border-y border-white/10 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-zinc-600 shrink-0">Works with</span>
         <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
           {['APC', 'Eaton', 'CyberPower', 'Tripp Lite', 'Vertiv', 'Generic HID'].map(b => (
             <span key={b} className="text-sm font-medium text-zinc-500">{b}</span>
           ))}
         </div>
-        <span className="text-[11px] font-mono text-zinc-700 shrink-0">via NUT · SNMP</span>
+        <span className="text-[11px] font-mono text-zinc-600 shrink-0">via NUT · SNMP</span>
       </div>
 
       {/* BETA TESTERS — right under the hero and the brand strip */}
@@ -76,7 +76,7 @@ export default function HomePage() {
       {/* FEATURES — bento grid */}
       <section className="py-24 space-y-12">
         <div className="space-y-3">
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/60">What it does</div>
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/90">What it does</div>
           <h2 className="pg-display text-4xl md:text-5xl text-white">One box that keeps every device <em className="text-zinc-400">Guarded.</em></h2>
         </div>
         <div className="grid md:grid-cols-3 gap-5">
@@ -117,7 +117,7 @@ export default function HomePage() {
               <p className="text-sm text-zinc-400 leading-relaxed">{f.body}</p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {f.tags.map(t => (
-                  <span key={t} className="text-[10px] font-mono border border-[#00C66F]/20 text-[#00C66F]/70 px-2 py-0.5 rounded-md bg-[#00C66F]/[0.04]">
+                  <span key={t} className="text-[10px] font-mono border border-[#00C66F]/20 text-[#00C66F]/90 px-2 py-0.5 rounded-md bg-[#00C66F]/[0.04]">
                     {t}
                   </span>
                 ))}
@@ -132,7 +132,7 @@ export default function HomePage() {
         {/* Row 1 — text left, image right */}
         <div className="grid lg:grid-cols-2 gap-14 items-center">
           <div className="space-y-5">
-            <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/60">Guarded devices</div>
+            <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/90">Guarded devices</div>
             <h2 className="pg-display text-3xl md:text-4xl text-white">Every device, <em className="text-zinc-400">and how it goes down.</em></h2>
             <p className="text-base text-zinc-400 leading-relaxed max-w-md">
               One list of everything on UPS power: which UPS feeds it, how it shuts down (listening to PowerGuardian, SSH or a PDU outlet), its place in the shutdown order and how it comes back on. The controller always goes last.
@@ -145,7 +145,7 @@ export default function HomePage() {
           </div>
           <div className="relative">
             <div className="pointer-events-none absolute -inset-8 -z-10" style={{ background: 'radial-gradient(closest-side, rgba(0,198,111,0.10), transparent 70%)' }} />
-            <div className="rounded-xl border border-white/[0.08] overflow-hidden shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)]">
+            <div className="rounded-xl border border-white/[0.12] overflow-hidden shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)]">
               <Image src="/product-devices-v4.webp" alt="Guarded devices list with demo data: NAS, hypervisor, servers and a switch with their shutdown order" width={2000} height={1250} className="w-full h-auto" />
             </div>
           </div>
@@ -155,12 +155,12 @@ export default function HomePage() {
         <div className="grid lg:grid-cols-2 gap-14 items-center">
           <div className="relative lg:order-1 order-2">
             <div className="pointer-events-none absolute -inset-8 -z-10" style={{ background: 'radial-gradient(closest-side, rgba(0,198,111,0.10), transparent 70%)' }} />
-            <div className="rounded-xl border border-white/[0.08] overflow-hidden shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)]">
+            <div className="rounded-xl border border-white/[0.12] overflow-hidden shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)]">
               <Image src="/product-ups-v4.webp" alt="UPS detail with demo data: battery, load, runtime and the devices this UPS powers" width={2000} height={1250} className="w-full h-auto" />
             </div>
           </div>
           <div className="space-y-5 lg:order-2 order-1">
-            <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/60">Per-UPS detail</div>
+            <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/90">Per-UPS detail</div>
             <h2 className="pg-display text-3xl md:text-4xl text-white">Open <em className="text-zinc-400">any UPS.</em></h2>
             <p className="text-base text-zinc-400 leading-relaxed max-w-md">
               Battery, load and runtime with their history, the last self-test, and exactly which devices this UPS powers, in the order they shut down. No guesswork when the power drops.
@@ -177,7 +177,7 @@ export default function HomePage() {
       {/* ARCHITECTURE */}
       <section className="py-24 grid lg:grid-cols-2 gap-16 items-center">
         <div className="space-y-6">
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/60">Architecture</div>
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/90">Architecture</div>
           <h2 className="pg-display text-4xl md:text-5xl text-white">
             Two components.<br /><em className="text-zinc-400">All on your hardware.</em>
           </h2>
@@ -200,13 +200,13 @@ export default function HomePage() {
           ].map((row, i) => typeof row === 'string' ? (
             <div key={i} className="flex items-center gap-3 py-1 px-3">
               <div className="w-px h-7 bg-gradient-to-b from-[#00C66F]/40 to-transparent mx-auto ml-4" />
-              <span className="text-[10px] font-mono text-zinc-700 uppercase tracking-widest">{row}</span>
+              <span className="text-[10px] font-mono text-zinc-600 uppercase tracking-widest">{row}</span>
             </div>
           ) : (
             <div key={row.label} className={`flex items-center justify-between gap-3 rounded-xl px-5 py-4 border ${
               row.active
                 ? 'border-[#00C66F]/25 bg-gradient-to-r from-[#00C66F]/[0.06] to-transparent'
-                : 'border-white/[0.06] bg-[#0d1321]/60'
+                : 'border-white/10 bg-zinc-950/60'
             }`}>
               <div>
                 <div className={`font-semibold text-sm ${row.active ? 'text-[#00C66F]' : 'text-zinc-200'}`}>{row.label}</div>
@@ -220,7 +220,7 @@ export default function HomePage() {
 
       {/* FINAL CTA */}
       <section className="py-28">
-        <div className="relative overflow-hidden rounded-3xl border border-[#00C66F]/15 bg-gradient-to-b from-[#0b1120] to-[#070b14] px-6 py-20 text-center">
+        <div className="relative overflow-hidden rounded-3xl border border-[#00C66F]/15 bg-gradient-to-b from-zinc-950 to-pg-raised px-6 py-20 text-center">
           <div className="pg-ambient pg-ambient-cta" />
           <div className="relative z-10 space-y-6 max-w-2xl mx-auto">
             <h2 className="pg-display text-5xl md:text-6xl text-white">
