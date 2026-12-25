@@ -1,6 +1,6 @@
 export const runtime = 'edge';
 
-import { getSession } from '@/app/lib/session';
+import { getSessionInfo } from '@/app/lib/session';
 import { getLicensesByEmail } from '@/app/lib/license-db';
 import { mintConsoleURL } from '@/app/lib/relay-mint';
 import { mintConsoleIntent } from '@/app/lib/console-intent';
@@ -23,10 +23,12 @@ function sessionCookie(request: Request): string {
 // which meant anyone who ever saw that page had permanent, unscoped access.
 export async function POST(request: Request) {
   const sessionId = sessionCookie(request);
-  const email = await getSession(sessionId);
-  if (!email) {
+  const who = await getSessionInfo(sessionId);
+  if (!who) {
     return Response.json({ error: 'not authenticated' }, { status: 401 });
   }
+
+  const email = who.email;
 
   let body: { license_id?: string };
   try {
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
   }
   // The relay keys a controller by licence id (not by token), so rotating the token never orphans a session.
 
-  const m = await mintConsoleURL(license.id, email);
+  const m = await mintConsoleURL(license.id, email, who.h);
   if ('error' in m) return Response.json({ error: m.error }, { status: m.status });
   // AUTO-SSO: the console page that opens now may complete "Sign in with PowerGuardian Cloud" without the Continue tap,
   // once, within two minutes, in this browser session only (app/lib/console-intent.ts).

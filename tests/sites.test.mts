@@ -98,6 +98,6 @@ const { mintConsoleURL } = await import('../app/lib/relay-mint.ts');
 const m = await mintConsoleURL('office', 'roy@x.nl') as { url: string };
 check('mintConsoleURL gives the per-site host', m.url === `https://${officeHost}/console/sub-office`, JSON.stringify(m));
 const src = (await import('node:fs')).readFileSync(new URL('../app/api/account/relay-session/route.ts', import.meta.url), 'utf8');
-check('relay-session builds its link only through mintConsoleURL', /mintConsoleURL\(license\.id, email\)/.test(src) && !/\/console\//.test(src));
+check('relay-session builds its link only through mintConsoleURL', /mintConsoleURL\(license\.id, email, who\.h\)/.test(src) && !/\/console\//.test(src));
 
 done();

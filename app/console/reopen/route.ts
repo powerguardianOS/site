@@ -66,7 +66,7 @@ export async function GET(request: Request) {
     return ssoHtml(403, 'No remote console for this site', '<p>The remote console is not in this site\'s plan.</p>' + back);
   }
 
-  const m = await mintConsoleURL(site.id, email);
+  const m = await mintConsoleURL(site.id, email, who.h);
   if ('error' in m) {
     return ssoHtml(502, 'The site could not be opened', '<p>PowerGuardian Cloud could not reach it right now. Try again in a moment.</p>' + back);
   }

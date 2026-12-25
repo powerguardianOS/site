@@ -96,7 +96,7 @@ export async function GET(request: Request) {
     h.append('Set-Cookie', pageCookie(''));
     return new Response(null, { status: 303, headers: h });
   }
-  const m = await mintConsoleURL(site.id, email);
+  const m = await mintConsoleURL(site.id, email, who.h);
   if ('error' in m) {
     return ssoHtml(502, 'The site could not be opened', '<p>PowerGuardian Cloud could not reach it right now. Try again from your controller.</p>');
   }

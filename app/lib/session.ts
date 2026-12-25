@@ -171,6 +171,15 @@ export async function getSessionInfo(cookie: string, now = Date.now(), client?: 
   return null;
 }
 
+// CONSOLE-TTL: is the session with this hash still signed in, as this account? (The relay asks for a console that is in
+// use; it holds only the hash, never the id.) Not a sign of life of the person: "last seen" is not touched.
+export async function sessionAlive(h: string, email: string, now = Date.now()): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/.test(h)) return false;
+  const raw = await kvGet(recKey(h));
+  const rec = raw ? parseRec(raw) : null;
+  return !!rec && !rec.revoked && rec.expires > now && String(rec.email).toLowerCase() === email.toLowerCase();
+}
+
 // At most once per TOUCH_MS: last seen (+ where from), and back into the index if a racing write lost it there.
 async function touch(h: string, rec: SessionRecord, now: number, client?: ClientInfo): Promise<void> {
   try {
