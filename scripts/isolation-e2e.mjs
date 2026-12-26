@@ -388,7 +388,7 @@ try {
     ok('the console link opens Acer through the relay', !!relayCk);
     // FAST-SWITCH: not signed in yet, the relayed page is a small landing page that starts the cloud sign-in (not the ~1.5 MB app)
     const land = await viaRelay(L.acer, [relayCk], '/');
-    ok('not signed in through the relay: GET / is the small sign-in landing page naming the site', land.status === 200 && land.body.length < 8192 && /Signing you in( to Acer)?…/.test(land.body), `${land.status} ${land.body.length} ${land.body.slice(0, 120)}`);
+    ok('not signed in through the relay: GET / is the small sign-in landing page naming the site', land.status === 200 && land.body.length < 16384 /* with the app's bar and menu */ && /Signing you in( to Acer)?…/.test(land.body), `${land.status} ${land.body.length} ${land.body.slice(0, 120)}`);
     // C1: no inline script — the landing page's script is a same-origin file (by content hash) that starts the cloud sign-in
     const landJs = land.body.match(/<script src="(\/sso-landing\.js\?v=[0-9a-f]+)"><\/script>/)?.[1];
     const landScript = landJs ? await viaRelay(L.acer, [relayCk], landJs) : { status: 0, body: '' };
@@ -449,7 +449,8 @@ try {
       }
       const openT = (cookie) => fetch(sw.open_url, { redirect: 'manual', headers: cookie ? { cookie } : {} });
       const o0 = await openT('');
-      ok('the ticket without a cloud session → sign in to PG Cloud first, then on to HP', o0.status === 303 && o0.headers.get('location') === '/login?next=console' && /pg_open_next=/.test(o0.headers.get('set-cookie') ?? ''), String(o0.status));
+      const o0h = await o0.text(); // relogin-keep: a small page (it keeps the page you were on) that goes on to the sign-in
+      ok('the ticket without a cloud session → sign in to PG Cloud first, no console link', o0.status === 200 && !o0.headers.get('location') && o0h.includes('href="/login?next=console"') && !/\/console\/[A-Za-z0-9_-]{20,}/.test(o0h) && /pg_open_next=/.test(o0.headers.get('set-cookie') ?? ''), `${o0.status} ${o0h.slice(0, 200)}`);
       const om = await openT(mallory);
       ok('mallory\'s cloud session on acme\'s ticket → refused, no redirect to HP', om.status === 403 && !om.headers.get('location'), String(om.status));
       const oa = await openT(acme);
