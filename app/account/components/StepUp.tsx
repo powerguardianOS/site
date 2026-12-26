@@ -44,7 +44,7 @@ export default function StepUp({ what, onDone, onCancel, initial, initialError }
   };
 
   return (
-    <div id="step-up" className="space-y-3 rounded-lg border border-white/10 bg-black/30 p-3">
+    <div id="step-up" className="space-y-3 rounded-lg border border-white/10 bg-black/20 p-3">
       <p className="text-sm text-white/70" id="step-up-text">
         {need === null ? (error ? '' : 'One moment…')
           : need.need === 'email' ? <>We sent a code to <span className="text-white">{need.to}</span>. Enter it {what}.</>

@@ -4,7 +4,7 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 const LOGO = '<svg width="28" height="32" viewBox="0 0 128 140" fill="none" aria-hidden="true"><path d="M64 8 L112 28 V72 C112 100 94 122 64 132 C34 122 16 100 16 72 V28 L64 8Z" stroke="#00C66F" stroke-width="10" stroke-linejoin="round"/><path d="M72 32 L48 72 H62 L52 108 L80 68 H66 L72 32Z" fill="#00C66F"/></svg>';
 
 // CLOUD-AUTH: light and dark follow the device (prefers-color-scheme); colours are tokens, the brand green stays.
-export const CSS = `:root{--bg:#060a14;--fg:#fafafa;--muted:#a1a1aa;--dim:#71717a;--card:rgba(9,9,11,.7);--line:#27272a;--line2:#3f3f46;--field:#09090b;--accent:#00C66F;--on-accent:#04140b;--link:#00C66F;--err:#f87171;--hover:rgba(255,255,255,.04);color-scheme:dark}
+export const CSS = `:root{--bg:#182135;--fg:#f0f4ff;--muted:#b6c0d4;--dim:#9ba8c2;--card:#232e47;--line:#374563;--line2:#4a5a7b;--field:#1a2338;--accent:#00C66F;--on-accent:#04140b;--link:#00C66F;--err:#f87171;--hover:rgba(255,255,255,.04);color-scheme:dark}
 @media (prefers-color-scheme:light){:root{--bg:#f5f6f8;--fg:#0b1220;--muted:#52525b;--dim:#71717a;--card:#fff;--line:#e4e4e7;--line2:#d4d4d8;--field:#fff;--link:#047a45;--err:#c81e1e;--hover:rgba(0,0,0,.035);color-scheme:light}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:400px;margin:0 auto;padding:72px 16px 48px}.mark{display:flex;justify-content:center;margin-bottom:16px}

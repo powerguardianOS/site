@@ -52,7 +52,7 @@ export default function PasswordCard({ initial, email }: { initial: PasswordStat
 
   return (
     <section id="password" className="text-sm">
-      <p className="text-white/50">
+      <p className="text-white/65">
         Password:{' '}
         <span id="password-state" className={status.set ? 'text-green-400' : 'text-white/70'}>{status.set ? 'Set' : 'Not set'}</span>
         {' · '}
@@ -64,7 +64,7 @@ export default function PasswordCard({ initial, email }: { initial: PasswordStat
 
       {expanded && (
         <div className="mt-2 space-y-4 rounded-2xl border border-white/10 bg-zinc-900/60 p-4 sm:p-5">
-          <p id="password-text" className="text-sm text-white/50">
+          <p id="password-text" className="text-sm text-white/65">
             {status.set
               ? `Set${status.set_at ? ` on ${fmt(status.set_at)}` : ''}. Sign in with your email and this password, then your second step. The email link keeps working.`
               : 'Optional. Sign in with your email and a password instead of waiting for the email link. The email link keeps working.'}
@@ -97,7 +97,7 @@ export default function PasswordCard({ initial, email }: { initial: PasswordStat
                 <button type="button" id="password-show" onClick={() => setShow(!show)} aria-pressed={show}
                   className="min-h-[44px] px-3 rounded-lg border border-zinc-700 text-sm text-zinc-300">{show ? 'Hide' : 'Show'}</button>
               </div>
-              <p className="text-xs text-white/40">At least {MIN} characters. A password manager can make and keep one for you.</p>
+              <p className="text-xs text-white/60">At least {MIN} characters. A password manager can make and keep one for you.</p>
               {error && <p className="text-sm text-red-400" role="alert" id="password-error">{error}</p>}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <button type="submit" id="password-save" disabled={busy || tooShort}

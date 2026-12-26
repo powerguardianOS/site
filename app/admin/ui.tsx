@@ -89,7 +89,7 @@ export function Chips({ items, label }: { items: { key: string; label: string; c
     <div role="group" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
       {items.map((c) => (
         <Link key={c.key} href={c.href} aria-current={c.on ? 'true' : undefined}
-          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm sm:h-8 sm:text-xs ${c.on ? 'border-[#2f5a43] bg-[#17201b] text-[#00C66F]' : 'border-zinc-800 text-zinc-300 hover:bg-zinc-900'}`}>
+          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm sm:h-8 sm:text-xs ${c.on ? 'border-[#2f5a43] bg-[#00C66F]/12 text-[#00C66F]' : 'border-zinc-800 text-zinc-300 hover:bg-zinc-900'}`}>
           {c.label}{c.count !== undefined && <span className="tabular-nums opacity-60">{c.count}</span>}
         </Link>
       ))}

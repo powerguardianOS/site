@@ -74,7 +74,7 @@ export default function PowerStrip({ id, at, slots, minutes, lost, empty, now, n
           <span className="w-[3px] self-center"><span className="block h-2 w-[3px] rounded-r-sm bg-white/15" /></span>
         </div>
       </div>
-      <div className="mt-1 flex justify-between pr-[3px] text-[10px] text-white/30">
+      <div className="mt-1 flex justify-between pr-[3px] text-[10px] text-white/60">
         <span>24 h ago</span>
         {empty ? <span>no history yet</span> : conn && <span className="no-ups">Connection · no UPS</span>}
         <span>now</span>

@@ -40,7 +40,7 @@ export function RevokeButton({ id, site, email, revoked, founderSites }: { id: s
     <div className="relative w-full md:w-auto">
       <div className="hidden md:block">{trigger}</div>
       <div role="alertdialog" aria-label={revoked ? 'Reactivate license' : 'Revoke license'}
-      className={`w-full space-y-3 rounded-lg border p-3 text-left text-sm md:absolute md:right-0 md:top-11 md:z-20 md:w-80 md:shadow-2xl md:shadow-black/60 ${revoked ? 'border-zinc-700 bg-zinc-900' : 'border-red-900/70 bg-[#1a0d10]'}`}>
+      className={`w-full space-y-3 rounded-lg border p-3 text-left text-sm md:absolute md:right-0 md:top-11 md:z-20 md:w-80 md:shadow-2xl md:shadow-black/60 ${revoked ? 'border-zinc-700 bg-zinc-900' : 'border-red-900/70 bg-[#3a2635]'}`}>
       {revoked ? (
         <p className="text-zinc-200">Reactivate <b>{site}</b> for {email}? Its controller is allowed again at its next check-in.{founderSites ? ` The ${founderSites} founder site${founderSites === 1 ? '' : 's'} revoked with it come back too.` : ''}</p>
       ) : (

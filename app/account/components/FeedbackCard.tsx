@@ -15,7 +15,7 @@ const TONE: Record<FbStatus, string> = {
   seen: 'border-white/10 bg-white/[0.04] text-white/60',
   planned: 'border-transparent bg-amber-400/10 text-amber-300',
   fixed: 'border-transparent bg-[#00C66F]/10 text-[#00C66F]',
-  rejected: 'border-white/10 bg-white/[0.04] text-white/40',
+  rejected: 'border-white/10 bg-white/[0.04] text-white/60',
 };
 
 function day(unix: number): string {
@@ -70,7 +70,7 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
 
   const seg = (k: Kind, label: string) => (
     <button type="button" id={`fb-kind-${k}`} role="radio" aria-checked={kind === k} onClick={() => { setKind(k); setError(''); }}
-      className={`min-h-[44px] flex-1 px-3 text-sm sm:min-h-[36px] ${kind === k ? 'bg-white/[0.08] font-semibold text-white' : 'text-white/50 hover:text-white/80'}`}>
+      className={`min-h-[44px] flex-1 px-3 text-sm sm:min-h-[36px] ${kind === k ? 'bg-white/[0.08] font-semibold text-white' : 'text-white/65 hover:text-white/80'}`}>
       {label}
     </button>
   );
@@ -80,7 +80,7 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold text-white">{open && !sent ? 'Send feedback' : 'Feedback'}</h2>
-          {!open && <p className="text-white/50">Found a problem or have an idea? Tell us.</p>}
+          {!open && <p className="text-white/65">Found a problem or have an idea? Tell us.</p>}
         </div>
         {!open && <button id="fb-open" className={ghostBtn} onClick={() => setOpen(true)}>Send feedback</button>}
       </div>
@@ -88,7 +88,7 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
       {open && (sent ? (
         <div id="fb-done" className="space-y-1">
           <p className="font-medium text-white">Thanks, we got it</p>
-          <p className="text-white/50">We&apos;ll reply here, under Your reports.</p>
+          <p className="text-white/65">We&apos;ll reply here, under Your reports.</p>
           <button id="fb-again" className="inline-flex min-h-[44px] items-center text-[#00C66F] hover:underline sm:min-h-0" onClick={() => setSent(false)}>Send another</button>
         </div>
       ) : (
@@ -99,11 +99,11 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
           <label className="block space-y-1.5">
             <span className="text-white/70">{kind === 'bug' ? 'What happened?' : 'What would help you?'}</span>
             <textarea id="fb-text" value={text} maxLength={4000} rows={4} onChange={(e) => { setText(e.target.value); setError(''); }}
-              className="block w-full resize-y rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-base text-white outline-none focus:border-[#00C66F] sm:text-sm" />
+              className="block w-full resize-y rounded-lg border border-white/15 bg-black/20 px-3 py-2 text-base text-white outline-none focus:border-[#00C66F] sm:text-sm" />
           </label>
           {error && <p id="fb-error" className="text-red-400">{error}</p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-white/40">Replies show up under Your reports.</p>
+            <p className="text-xs text-white/60">Replies show up under Your reports.</p>
             <button id="fb-send" type="submit" disabled={busy}
               className="inline-flex min-h-[44px] items-center rounded-lg bg-[#00C66F] px-5 text-sm font-medium text-black hover:bg-[#00b564] disabled:opacity-50 sm:min-h-[36px]">
               {busy ? 'Sending…' : 'Send'}
@@ -112,11 +112,11 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
         </form>
       ))}
 
-      {loadError && <p className="text-xs text-white/40">Could not load your reports right now.</p>}
+      {loadError && <p className="text-xs text-white/60">Could not load your reports right now.</p>}
       {items && items.length > 0 && (
-        <div className="space-y-1 border-t border-white/[0.06] pt-3">
-          <h3 className="text-xs font-medium uppercase tracking-wider text-white/40">Your reports</h3>
-          <ul id="fb-reports" className="divide-y divide-white/[0.06]">
+        <div className="space-y-1 border-t border-white/10 pt-3">
+          <h3 className="text-xs font-medium uppercase tracking-wider text-white/60">Your reports</h3>
+          <ul id="fb-reports" className="divide-y divide-white/10">
             {items.map((it) => (
               <li key={it.id} className="fb-item space-y-1.5 py-3" data-id={it.id}>
                 <div className="flex items-start justify-between gap-3">
@@ -125,14 +125,14 @@ export default function FeedbackCard({ startOpen = false }: { startOpen?: boolea
                     {it.status === 'fixed' && it.fixed_in ? `Fixed in ${it.fixed_in}` : STATUS[it.status]}
                   </span>
                 </div>
-                <p className="text-xs text-white/40">
+                <p className="text-xs text-white/60">
                   {it.kind === 'bug' ? 'Problem' : 'Idea'} · {day(it.created_at)}
                   {it.replies.length > 0 && ` · ${it.replies.length} ${it.replies.length === 1 ? 'reply' : 'replies'}`}
                 </p>
                 {it.replies.map((r, i) => (
                   <div key={i} className="fb-reply rounded-lg border-l-2 border-[#00C66F]/50 bg-white/[0.03] px-3 py-2">
                     <p className="whitespace-pre-line break-words text-white/80">{r.text}</p>
-                    <p className="mt-0.5 text-[11px] text-white/40">PowerGuardian · {day(r.at)}</p>
+                    <p className="mt-0.5 text-[11px] text-white/60">PowerGuardian · {day(r.at)}</p>
                   </div>
                 ))}
               </li>

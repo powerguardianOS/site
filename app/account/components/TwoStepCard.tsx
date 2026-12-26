@@ -102,7 +102,7 @@ export default function TwoStepCard({ initial }: { initial: TwoStepStatus }) {
     <section id="two-step" className="text-sm">
       {/* ACCOUNT-UI: one quiet line; the details open inline. */}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <p className="text-white/50">
+        <p className="text-white/65">
           Two-step sign-in:{' '}
           {status !== null && (
             <span id="two-step-state" className={on ? 'text-green-400' : status.required ? 'text-amber-300' : 'text-white/70'}>{on ? 'On' : 'Off'}</span>
@@ -117,7 +117,7 @@ export default function TwoStepCard({ initial }: { initial: TwoStepStatus }) {
 
       {expanded && (
       <div className="mt-2 space-y-4 rounded-2xl border border-white/10 bg-zinc-900/60 p-5">
-      <p className="text-sm text-white/50">
+      <p className="text-sm text-white/65">
         {status === null ? 'Loading…'
           : on ? `On${app ? ` since ${since}` : ''} · ${[app ? 'authenticator app' : '', pks ? `${pks} ${pks === 1 ? 'passkey' : 'passkeys'}` : ''].filter(Boolean).join(' + ')} · ${status.recovery_left} recovery ${status.recovery_left === 1 ? 'code' : 'codes'} left`
           : 'Off. Signing in only needs the link in your email. Add a passkey or an authenticator app to turn it on.'}
@@ -128,7 +128,7 @@ export default function TwoStepCard({ initial }: { initial: TwoStepStatus }) {
       )}
       {/* CLOUD-AUTH review: an account that manages sites keeps two-step on (no "Turn off") */}
       {app && !pks && status?.required && mode === 'idle' && (
-        <p id="two-step-required" className="text-sm text-white/50">Your account manages sites, so two-step sign-in stays on. To change phones, add a passkey first, then remove the app.</p>
+        <p id="two-step-required" className="text-sm text-white/65">Your account manages sites, so two-step sign-in stays on. To change phones, add a passkey first, then remove the app.</p>
       )}
       {on && status && status.recovery_left <= 3 && mode === 'idle' && (
         <p className="text-sm text-amber-200/90">Only {status.recovery_left} recovery {status.recovery_left === 1 ? 'code' : 'codes'} left. Make new ones.</p>
@@ -163,7 +163,7 @@ export default function TwoStepCard({ initial }: { initial: TwoStepStatus }) {
           <a id="two-step-add-app" href={setup.otpauth}
             className="sm:hidden block w-full min-h-[44px] text-center px-5 py-3 rounded-lg bg-[#00C66F] text-black text-sm font-medium">Add to authenticator app</a>
           <div className="flex justify-center"><div className="rounded-lg overflow-hidden" dangerouslySetInnerHTML={{ __html: setup.qr_svg }} /></div>
-          <p className="text-xs text-white/50 text-center">Or scan the code, or type this key:</p>
+          <p className="text-xs text-white/65 text-center">Or scan the code, or type this key:</p>
           <p id="two-step-key" className="font-mono text-sm text-white text-center break-words select-all">{setup.key}</p>
           <p className="text-sm text-white/70"><b className="text-white">2.</b> Type the code the app shows.</p>
           <CodeField id="two-step-code" value={code} onChange={setCode} />

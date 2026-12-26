@@ -76,7 +76,7 @@ export default function SecurityCard({ count: initialCount }: { count: number })
 
   return (
     <section id="security" className="text-sm">
-      <p className="text-white/50">
+      <p className="text-white/65">
         Sign-in &amp; security · <span id="security-count" className="text-white/70">{sessionsText(count)}</span>{' · '}
         <button id="security-manage" aria-expanded={open} onClick={toggle}
           className="inline-flex min-h-[44px] items-center text-[#00C66F] hover:underline sm:min-h-0">
@@ -87,12 +87,12 @@ export default function SecurityCard({ count: initialCount }: { count: number })
       {open && (
         <div className="mt-2 space-y-5 rounded-2xl border border-white/10 bg-zinc-900/60 p-4 sm:p-5">
           {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
-          {!data && !error && <p className="text-white/50">Loading…</p>}
+          {!data && !error && <p className="text-white/65">Loading…</p>}
 
           {data && (
             <div className="space-y-2">
-              <h3 className="text-xs font-medium uppercase tracking-wider text-white/40">Signed in</h3>
-              <ul id="security-sessions" className="divide-y divide-white/[0.06]">
+              <h3 className="text-xs font-medium uppercase tracking-wider text-white/60">Signed in</h3>
+              <ul id="security-sessions" className="divide-y divide-white/10">
                 {data.sessions.map((s) => (
                   <li key={s.ref} className="session-row py-3 first:pt-1" data-ref={s.ref} data-current={s.current ? '1' : undefined}>
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -103,8 +103,8 @@ export default function SecurityCard({ count: initialCount }: { count: number })
                             <span className="session-this inline-flex items-center rounded-md border border-[#00C66F]/40 bg-[#00C66F]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#00C66F]">This device</span>
                           )}
                         </p>
-                        <p className="session-where text-xs text-white/50">{[s.place || 'Place unknown', s.ip].filter(Boolean).join(' · ')}</p>
-                        <p className="session-meta text-xs text-white/40">
+                        <p className="session-where text-xs text-white/65">{[s.place || 'Place unknown', s.ip].filter(Boolean).join(' · ')}</p>
+                        <p className="session-meta text-xs text-white/60">
                           {s.current ? 'Active now' : ago(s.seen, now)}{s.created ? ` · signed in ${when(s.created)}` : ''} · {s.method}
                         </p>
                       </div>
@@ -113,7 +113,7 @@ export default function SecurityCard({ count: initialCount }: { count: number })
                       )}
                     </div>
                     {confirm === s.ref && (
-                      <div className="session-confirm mt-3 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/30 p-3 sm:flex-row sm:items-center">
+                      <div className="session-confirm mt-3 flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center">
                         <p className="flex-1 text-xs text-white/70">Sign out this {s.device}? It needs the email link again to get back in.</p>
                         <div className="flex gap-2">
                           <button className="session-confirm-go min-h-[44px] flex-1 rounded-lg bg-red-500/90 px-4 text-sm font-medium text-white disabled:opacity-50 sm:min-h-[36px] sm:flex-none"
@@ -127,7 +127,7 @@ export default function SecurityCard({ count: initialCount }: { count: number })
               </ul>
 
               {others.length > 0 && (confirm === 'others' ? (
-                <div id="security-others-confirm" className="flex flex-col gap-2 rounded-xl border border-white/10 bg-black/30 p-3 sm:flex-row sm:items-center">
+                <div id="security-others-confirm" className="flex flex-col gap-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center">
                   <p className="flex-1 text-xs text-white/70">
                     This signs out {others.length} other {others.length === 1 ? 'device' : 'devices'}. This one stays signed in.
                   </p>
@@ -146,20 +146,20 @@ export default function SecurityCard({ count: initialCount }: { count: number })
           )}
 
           {data && (
-            <div className="space-y-2 border-t border-white/[0.06] pt-4">
-              <h3 className="text-xs font-medium uppercase tracking-wider text-white/40">Recent activity</h3>
+            <div className="space-y-2 border-t border-white/10 pt-4">
+              <h3 className="text-xs font-medium uppercase tracking-wider text-white/60">Recent activity</h3>
               {data.activity.length === 0 ? (
-                <p className="text-xs text-white/40">Nothing yet. Sign-ins, two-step changes, site changes and console openings show up here for 90 days.</p>
+                <p className="text-xs text-white/60">Nothing yet. Sign-ins, two-step changes, site changes and console openings show up here for 90 days.</p>
               ) : (
                 <ol id="security-activity" className="space-y-3">
                   {shown.map((a, i) => (
                     <li key={a.at + i} className="activity-row flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className={`activity-title ${a.warn ? 'text-amber-300' : 'text-white/80'}`}>{a.title}</p>
-                        {a.detail && <p className="activity-detail text-xs text-white/50 break-words">{a.detail}</p>}
-                        {a.where && <p className="activity-where text-xs text-white/35 break-words">{a.where}</p>}
+                        {a.detail && <p className="activity-detail text-xs text-white/65 break-words">{a.detail}</p>}
+                        {a.where && <p className="activity-where text-xs text-white/60 break-words">{a.where}</p>}
                       </div>
-                      <time className="shrink-0 text-xs text-white/40" dateTime={a.at}>{when(a.at)}</time>
+                      <time className="shrink-0 text-xs text-white/60" dateTime={a.at}>{when(a.at)}</time>
                     </li>
                   ))}
                 </ol>

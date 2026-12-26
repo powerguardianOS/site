@@ -12,7 +12,7 @@ export default function ControllerPage() {
 
       {/* HERO */}
       <section className="py-28 max-w-3xl space-y-8">
-        <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-[#00C66F]/60">Controller OS</div>
+        <div className="text-[11px] font-mono uppercase tracking-[0.25em] text-[#00C66F]/90">Controller OS</div>
         <h1 className="pg-display text-5xl md:text-6xl text-white">
           The central control plane<br /><em className="text-zinc-400">for your power layer.</em>
         </h1>
@@ -38,11 +38,11 @@ export default function ControllerPage() {
       {/* CAPABILITIES */}
       <section className="py-24 space-y-12">
         <div className="space-y-3">
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/60">Capabilities</div>
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#00C66F]/90">Capabilities</div>
           <h2 className="pg-display text-4xl md:text-5xl text-white">What Controller OS does</h2>
         </div>
         <div className="grid md:grid-cols-2 gap-6">
-          <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-6 space-y-3 hover:border-zinc-700 transition-colors">
+          <div className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-6 space-y-3 hover:border-zinc-700 transition-colors">
             <h3 className="text-base font-semibold text-white">Platform capabilities</h3>
             <ul className="space-y-2.5 text-sm text-zinc-400">
               {[
@@ -65,7 +65,7 @@ export default function ControllerPage() {
             </ul>
           </div>
 
-          <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-6 space-y-3 hover:border-zinc-700 transition-colors">
+          <div className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-6 space-y-3 hover:border-zinc-700 transition-colors">
             <h3 className="text-base font-semibold text-white">Security model</h3>
             <ul className="space-y-2.5 text-sm text-zinc-400">
               {[
@@ -90,7 +90,7 @@ export default function ControllerPage() {
 
       {/* CTA */}
       <section className="py-20">
-        <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.02] to-transparent p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="rounded-2xl border border-white/[0.12] bg-gradient-to-b from-white/[0.06] to-transparent p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1">
             <h2 className="pg-display text-2xl md:text-3xl text-white">One control plane for your entire power layer.</h2>
             <p className="text-sm text-zinc-400">Pick a plan and manage UPS devices across every site.</p>

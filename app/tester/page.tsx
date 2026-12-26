@@ -48,7 +48,7 @@ export default function TesterPage() {
   return (
     <div className="mx-auto max-w-xl px-4 md:px-6 pt-10 md:pt-16 pb-24 space-y-8">
       <div className="space-y-4">
-        <div className="text-[11px] uppercase tracking-[0.2em] text-[#00C66F]/60 font-mono">Beta</div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#00C66F]/90 font-mono">Beta</div>
         <h1 className="pg-display text-4xl md:text-5xl text-white">Become a tester</h1>
         <p className="text-sm text-zinc-400 leading-relaxed">
           PowerGuardian Pro, free during the beta, and a direct line to the maker. In return: install it on your own

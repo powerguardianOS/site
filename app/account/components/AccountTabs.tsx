@@ -29,7 +29,7 @@ export default function AccountTabs() {
         const active = path === href;
         return (
           <Link key={href} href={href} prefetch={false} aria-current={active ? 'page' : undefined}
-            className={`inline-flex min-h-[44px] items-center border-b-2 text-[15px] transition-colors sm:min-h-[36px] ${active ? 'border-[#00C66F] font-semibold text-white' : 'border-transparent text-white/50 hover:text-white/80'}`}>
+            className={`inline-flex min-h-[44px] items-center border-b-2 text-[15px] transition-colors sm:min-h-[36px] ${active ? 'border-[#00C66F] font-semibold text-white' : 'border-transparent text-white/65 hover:text-white/80'}`}>
             {label}
           </Link>
         );

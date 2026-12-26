@@ -91,7 +91,7 @@ export default function DownloadsPage() {
         <p className="text-sm text-zinc-500">
           Check the SHA256 checksum before flashing any image:
         </p>
-        <pre className="text-xs text-zinc-400 bg-black/40 rounded-lg p-3 overflow-x-auto">
+        <pre className="text-xs text-zinc-400 bg-black/20 rounded-lg p-3 overflow-x-auto">
           sha256sum powerguardian-connector-os-v0.4.0-linux.tar.gz
         </pre>
       </section>

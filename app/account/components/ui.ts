@@ -4,7 +4,7 @@ export const ghostBtn =
 export const smallBtn =
   'inline-flex min-h-[36px] items-center rounded-lg border border-white/15 bg-white/5 px-3 text-xs text-white/80 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50';
 export const input =
-  'h-10 rounded-lg border border-white/15 bg-black/30 px-3 text-sm text-white outline-none focus:border-[#00C66F]';
+  'h-10 rounded-lg border border-white/15 bg-black/20 px-3 text-sm text-white outline-none focus:border-[#00C66F]';
 
 export const PLAN_BADGE: Record<string, string> = {
   founder: 'border-[#00C66F]/40 bg-[#00C66F]/10 text-[#00C66F]',

@@ -39,9 +39,9 @@ export default async function MySites({ searchParams }: { searchParams: Record<s
       )}
 
       {/* Licenses not in use and where to get more; the account itself is its own tab (/account/settings). */}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 border-t border-white/[0.06] pt-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 border-t border-white/10 pt-4">
         <UnusedLicenses unused={view.unused} open={params.add === '1'} />
-        <a id="add-licenses" href="/pricing" className="ml-auto inline-flex min-h-[44px] items-center text-sm text-white/50 hover:text-white sm:min-h-0">+ Add licenses</a>
+        <a id="add-licenses" href="/pricing" className="ml-auto inline-flex min-h-[44px] items-center text-sm text-white/65 hover:text-white sm:min-h-0">+ Add licenses</a>
       </div>
 
       {/* FEEDBACK-1 */}

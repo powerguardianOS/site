@@ -64,7 +64,7 @@ export default function AdminNav() {
             {g.items.map((n) => {
               const on = n.href ? active(n.href) : false;
               const cls = `flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm ${
-                on ? 'bg-[#17201b] text-[#00C66F]' : n.href ? 'text-zinc-300 hover:bg-zinc-900' : 'cursor-not-allowed text-zinc-600'
+                on ? 'bg-[#00C66F]/12 text-[#00C66F]' : n.href ? 'text-zinc-300 hover:bg-zinc-900' : 'cursor-not-allowed text-zinc-600'
               }`;
               const inner = (
                 <>
@@ -84,7 +84,7 @@ export default function AdminNav() {
       </nav>
 
       {/* Phone: a tab bar at the bottom, in thumb reach. Only what works today. */}
-      <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800 bg-[#060a14]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <nav aria-label="Admin" className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800 bg-pg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-7">
           {LIVE.map((n) => {
             const on = active(n.href!);

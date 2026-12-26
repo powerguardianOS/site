@@ -11,8 +11,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/account',
     scope: '/',
     display: 'standalone',
-    background_color: '#060a14',
-    theme_color: '#060a14',
+    background_color: '#182135',
+    theme_color: '#182135',
     icons: [
       { src: '/icons/pg-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/pg-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

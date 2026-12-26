@@ -7,7 +7,7 @@ export default function TesterCta({ className = '' }: { className?: string }) {
       className={`rounded-2xl border border-[#00C66F]/20 bg-gradient-to-b from-[#00C66F]/[0.04] to-transparent p-6 md:p-8 ${className}`}>
       <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
         <div className="space-y-4">
-          <div className="text-[11px] uppercase tracking-[0.18em] text-[#00C66F]/70 font-mono">Beta</div>
+          <div className="text-[11px] uppercase tracking-[0.18em] text-[#00C66F]/90 font-mono">Beta</div>
           <h2 id="tester-cta-title" className="pg-display text-3xl md:text-4xl text-white">
             Become a tester <em className="text-zinc-400">— free during the beta</em>
           </h2>
