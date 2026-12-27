@@ -35,7 +35,8 @@ const aReq = (cookie: string | null, body?: unknown, o: { origin?: string | null
 };
 const aPost = (cookie: string | null, body: unknown, o = {}) => acct.POST(aReq(cookie, body, o));
 const aGet = (cookie: string | null) => acct.GET(aReq(cookie));
-const admin = (cookie: string | null, body: unknown, origin: string | null = SITE) => adminPost(new Request(SITE + '/api/admin/feedback', {
+// 2 ms apart, as two clicks never share a millisecond
+const admin = async (cookie: string | null, body: unknown, origin: string | null = SITE) => (await new Promise((r) => setTimeout(r, 2)), adminPost)(new Request(SITE + '/api/admin/feedback', {
   method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie: 'pg_session=' + cookie } : {}), ...(origin ? { origin } : {}) }, body: JSON.stringify(body),
 }));
 const good = (o: Record<string, unknown> = {}) => ({ kind: 'bug', text: 'The NAS did not wake up after the power came back.', version: '0.1.120', ...o });
@@ -200,6 +201,14 @@ D.forEach((id, i) => mk(id, `deep${i}@d.test`, i < 7 ? { merged_into: D[i + 1], 
 check('a 7-level chain from before: an action on its first item lands on the root', (await admin(adm, { id: D[0], action: 'reply', text: 'deep reply' })).status === 200 && get(`feedback:item:${D[7]}`).replies[0]?.text === 'deep reply');
 const d0 = await createSession('deep0@d.test');
 check('…and its first reporter sees the root\'s status and that reply', (await json(await aGet(d0))).items[0].replies.at(-1)?.text === 'deep reply' && (await json(await aGet(d0))).items[0].status === 'seen');
+
+// a reply in the very millisecond of the merge: the order is unknown, so it is not shown; one millisecond later it is
+const [E0, E1] = [hex('e', 0), hex('e', 1)], tie = Date.now() - 5000;
+mk(E0, 'tie@e.test', { merged_into: E1, merged_at: tie });
+mk(E1, 'other@e.test', { replies: [{ at: Math.floor(tie / 1000), ms: tie, text: 'same ms' }, { at: Math.floor((tie + 1) / 1000), ms: tie + 1, text: 'after' }] });
+const e0 = await createSession('tie@e.test');
+const tied = (await json(await aGet(e0))).items[0].replies.map((r: any) => r.text).join('|');
+check('a reply in the same millisecond as the merge stays private', tied === 'after', tied);
 
 console.log('admin rows');
 const all = await listAll();

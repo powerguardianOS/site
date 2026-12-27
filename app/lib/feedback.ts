@@ -177,7 +177,7 @@ const exact = (r: Reply) => r.ms ?? r.at * 1000;
 
 // The replies the reporter of `item` sees, and the root of its chain. Along the merge chain, a reply counts only when
 // it was written after every merge between `item` and the node that holds it: before that, it was meant for that
-// node's own reporters.
+// node's own reporters. In the same millisecond the order is unknown, so it stays private.
 function visible(item: FeedbackItem, byId: (id: string) => FeedbackItem | null | undefined): { replies: Reply[]; root: FeedbackItem } {
   const replies: Reply[] = [...item.replies];
   let cur = item, since = 0;
@@ -186,7 +186,7 @@ function visible(item: FeedbackItem, byId: (id: string) => FeedbackItem | null |
     const next = byId(cur.merged_into);
     if (!next) break;
     since = Math.max(since, cur.merged_at ?? Infinity); // an old merge without merged_at shows nothing further up
-    replies.push(...next.replies.filter((r) => exact(r) >= since));
+    replies.push(...next.replies.filter((r) => exact(r) > since));
     seen.add(next.id);
     cur = next;
   }
