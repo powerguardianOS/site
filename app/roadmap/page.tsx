@@ -50,7 +50,7 @@ export default function RoadmapPage() {
         <RoadmapCard
           title="Enterprise"
           when="Later"
-          accent="#9ba8c2"
+          accent="#98a3b7"
           items={[
             "White-label branding for MSPs and resellers",
             "SNMP trap receiver for passive event ingestion",

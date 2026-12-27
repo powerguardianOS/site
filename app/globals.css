@@ -1,17 +1,17 @@
 /* app/globals.css */
 @import "tailwindcss";
 
-/* One PG navy scale for the whole site (pages, /account, /admin): the zinc utilities resolve to these. Lighter step =
+/* One PG anthracite scale for the whole site (pages, /account, /admin): the zinc utilities resolve to these. Lighter step =
    higher surface. 500 and up are text colours (>= 4.5:1 on a card), 600 is for hints and disabled controls. */
 @theme {
-  --color-pg-bg: #182135;
-  --color-pg-raised: #1f2a42;
-  --color-zinc-950: #232e47;
-  --color-zinc-900: #2a3651;
-  --color-zinc-800: #374563;
-  --color-zinc-700: #4a5a7b;
-  --color-zinc-600: #8593b0;
-  --color-zinc-500: #9ba8c2;
+  --color-pg-bg: #12161f;
+  --color-pg-raised: #171c27;
+  --color-zinc-950: #1b212d;
+  --color-zinc-900: #222936;
+  --color-zinc-800: #2c3546;
+  --color-zinc-700: #3d485c;
+  --color-zinc-600: #7f8ba1;
+  --color-zinc-500: #98a3b7;
   --color-zinc-400: #b6c0d4;
   --color-zinc-300: #ced6e5;
   --color-zinc-200: #e1e7f1;

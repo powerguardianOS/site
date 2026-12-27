@@ -78,7 +78,7 @@ export const metadata: Metadata = {
 // viewport-fit=cover for the installed app (safe-area padding in globals.css); zooming stays possible, inputs use
 // 16 px text so iOS does not zoom in on focus
 export const viewport: Viewport = {
-  themeColor: "#182135",
+  themeColor: "#12161f",
   viewportFit: "cover",
 };
 
